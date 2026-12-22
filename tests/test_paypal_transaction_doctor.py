@@ -1152,5 +1152,60 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(summary["net_total"], "115.67")
 
 
+class StatementAuditTests(unittest.TestCase):
+    def _write_csv(self, text):
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".csv", delete=False, encoding="utf-8")
+        handle.write(text)
+        handle.close()
+        self.addCleanup(lambda: os.path.exists(handle.name)
+                        and os.unlink(handle.name))
+        return handle.name
+
+    def _run(self, path, *args):
+        out = io.StringIO()
+        err = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = doctor.main([path] + list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_matching_statement_stays_quiet(self):
+        act_path = self._write_csv(make_text([
+            sale(txn="T1", gross="100.00", Fee="-3.98", Net="96.02"),
+        ]))
+        stmt_path = self._write_csv(
+            "Currency,Beginning Balance,Fees,Ending Balance\n"
+            "USD,100.00,-3.98,196.02\n"
+        )
+        code, out, err = self._run(
+            act_path, "--statement", stmt_path, "--as-of", "2026-12-20",
+            "--format", "json")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["findings"], [])
+
+    def test_mismatch_and_missing_currency_flagged(self):
+        act_path = self._write_csv(make_text([
+            sale(txn="T1", gross="100.00", Fee="-3.98", Net="96.02"),
+        ]))
+        stmt_path = self._write_csv(
+            "Currency,Beginning Balance,Fees,Ending Balance\n"
+            "USD,100.00,-10.00,210.00\n"
+            "EUR,0.00,0.00,50.00\n"
+        )
+        code, out, _ = self._run(
+            act_path, "--statement", stmt_path, "--as-of", "2026-12-20",
+            "--format", "json")
+        self.assertEqual(code, 1)
+        found = {f["code"] for f in json.loads(out)["findings"]}
+        self.assertIn("statement-balance-mismatch", found)
+        self.assertIn("statement-fee-mismatch", found)
+        self.assertIn("statement-currency-missing-activity", found)
+
+        code_bad, _o, err = self._run(
+            act_path, "--statement", "/no/such/statement-xyz.csv")
+        self.assertEqual(code_bad, 2)
+        self.assertIn("cannot read statement file", err)
+
+
 if __name__ == "__main__":
     unittest.main()
