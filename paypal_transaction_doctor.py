@@ -1025,6 +1025,23 @@ def audit(rows, as_of, opts):
                 % (money_text(refunded),
                    money_text(original["gross"])),
                 line=first["line"])
+        if is_sale(original) and original["net"] is not None:
+            refund_nets = [
+                item["net"] for item in refund_groups[reference_id]
+                if item["net"] is not None
+            ]
+            if refund_nets:
+                combined_net = original["net"] + sum(refund_nets, ZERO)
+                if combined_net < ZERO:
+                    first = refund_groups[reference_id][0]
+                    add(reference_id, "sale-net-below-zero",
+                        "warning",
+                        "sale %s (gross %s) nets %s after fees "
+                        "and refunds"
+                        % (reference_id,
+                           money_text(original["gross"]),
+                           money_text(combined_net)),
+                        line=first["line"])
 
     # Fee rate outliers against the expected percentage
     # plus fixed fee. Only the high side is flagged: a

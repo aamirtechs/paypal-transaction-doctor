@@ -1121,7 +1121,7 @@ class SampleTests(unittest.TestCase):
         _, _, summary = self.audit_sample("sample.csv")
         self.assertEqual(summary["rows"], 28)
         self.assertEqual(summary["errors"], 12)
-        self.assertEqual(summary["warnings"], 10)
+        self.assertEqual(summary["warnings"], 11)
         self.assertEqual(summary["health_score"], 50)
 
     def test_messy_sample_covers_core_checks(self):
@@ -1150,6 +1150,32 @@ class SampleTests(unittest.TestCase):
         _, _, summary = self.audit_sample("clean.csv")
         self.assertEqual(summary["gross_in"], "245.00")
         self.assertEqual(summary["net_total"], "115.67")
+
+
+class SaleNetBelowZeroTests(unittest.TestCase):
+    def test_fee_plus_partial_refund_below_zero_warns_once(self):
+        rows = [
+            sale(txn="S1", gross="100.00", Fee="-5.00", Net="95.00"),
+            refund(txn="R1", gross="-98.00", reference="S1",
+                   Fee="0.00", Net="-98.00"),
+        ]
+        _, findings, _ = audit_rows(rows)
+        hits = [f for f in findings if f.code == "sale-net-below-zero"]
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].severity, "warning")
+        self.assertIn("S1", hits[0].message)
+        self.assertIn("100.00", hits[0].message)
+        self.assertIn("-3.00", hits[0].message)
+
+    def test_sale_netting_exactly_zero_stays_quiet(self):
+        rows = [
+            sale(txn="S2", gross="100.00", Fee="-5.00", Net="95.00"),
+            refund(txn="R2", gross="-95.00", reference="S2",
+                   Fee="0.00", Net="-95.00"),
+        ]
+        _, findings, _ = audit_rows(rows)
+        hits = [f for f in findings if f.code == "sale-net-below-zero"]
+        self.assertEqual(hits, [])
 
 
 if __name__ == "__main__":
