@@ -183,6 +183,26 @@ FIELD_HEADERS = {
     "item_title": ("item title", "item name"),
 }
 
+STATEMENT_HEADERS = {
+    "currency": ("currency", "currency code"),
+    "beginning_balance": (
+        "beginning balance", "starting balance",
+        "opening balance", "begin balance", "start balance"),
+    "payments_received": (
+        "payments received", "gross received", "money in",
+        "credits"),
+    "payments_sent": (
+        "payments sent", "money sent", "debits"),
+    "withdrawals": (
+        "withdrawals", "withdrawal", "transfers",
+        "bank transfers"),
+    "fees": (
+        "fees", "fee", "total fees", "paypal fees",
+        "transaction fees"),
+    "ending_balance": (
+        "ending balance", "closing balance", "end balance"),
+}
+
 
 class Finding:
     """One audit finding.
@@ -664,6 +684,247 @@ def _parse_reader(reader, source, as_of):
         }
         rows.append(record)
     return rows, findings
+
+
+def parse_statement_text(text):
+    """Parse a PayPal monthly statement summary CSV from text."""
+    stripped = text.lstrip("\ufeff")
+    first_line = (stripped.splitlines()[0]
+                  if stripped.splitlines() else "")
+    reader = csv.reader(io.StringIO(stripped),
+                        delimiter=detect_delimiter(first_line))
+    return _parse_statement_reader(reader, "<text>")
+
+
+def parse_statement(path):
+    """Parse a PayPal monthly statement summary CSV file."""
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as handle:
+            text = handle.read()
+    except OSError as exc:
+        raise ValueError("cannot read statement %s: %s"
+                         % (path, exc))
+    first_line = text.splitlines()[0] if text.splitlines() else ""
+    reader = csv.reader(io.StringIO(text),
+                        delimiter=detect_delimiter(first_line))
+    return _parse_statement_reader(reader, path)
+
+
+def _parse_statement_reader(reader, source):
+    """Parse statement summary rows from a csv reader."""
+    try:
+        header = next(reader)
+    except StopIteration:
+        raise ValueError(
+            "%s is empty, no statement header row found" % source)
+    except csv.Error as exc:
+        raise ValueError(
+            "%s is not a readable statement file: %s"
+            % (source, exc))
+    normalized = [normalize_header(name) for name in header]
+    columns = {}
+    for field, spellings in STATEMENT_HEADERS.items():
+        for spelling in spellings:
+            if spelling in normalized:
+                columns[field] = normalized.index(spelling)
+                break
+    if "beginning_balance" not in columns \
+            or "ending_balance" not in columns:
+        raise ValueError(
+            "%s has no Beginning Balance and Ending Balance "
+            "columns (header is: %s)"
+            % (source, ", ".join(name.strip() for name in header)))
+
+    def cell(row, field):
+        index = columns.get(field)
+        if index is None:
+            return ""
+        return row[index].strip()
+
+    rows = []
+    findings = []
+    for line_number, row in enumerate(reader, start=2):
+        if not row or all(not value.strip() for value in row):
+            continue
+        if len(row) != len(header):
+            findings.append(Finding(
+                "statement row %d" % line_number,
+                "malformed-row", "error",
+                "statement row has %d cells but the header has "
+                "%d, so the columns have shifted and the row "
+                "was skipped" % (len(row), len(header))))
+            continue
+        currency = cell(row, "currency").upper()
+        beg, beg_ok = parse_money(cell(row, "beginning_balance"))
+        end, end_ok = parse_money(cell(row, "ending_balance"))
+        fees, fees_ok = parse_money(cell(row, "fees"))
+        rec, rec_ok = parse_money(cell(row, "payments_received"))
+        sent, sent_ok = parse_money(cell(row, "payments_sent"))
+        wdr, wdr_ok = parse_money(cell(row, "withdrawals"))
+        rows.append({
+            "line": line_number,
+            "currency": currency,
+            "beginning_balance": beg,
+            "beginning_valid": beg_ok,
+            "beginning_raw": cell(row, "beginning_balance"),
+            "ending_balance": end,
+            "ending_valid": end_ok,
+            "ending_raw": cell(row, "ending_balance"),
+            "fees": fees,
+            "fees_valid": fees_ok,
+            "fees_raw": cell(row, "fees"),
+            "has_fees_column": "fees" in columns,
+            "payments_received": rec,
+            "payments_received_valid": rec_ok,
+            "payments_sent": sent,
+            "payments_sent_valid": sent_ok,
+            "withdrawals": wdr,
+            "withdrawals_valid": wdr_ok,
+        })
+    if not rows and not findings:
+        raise ValueError("%s has no statement summary rows" % source)
+    return rows, findings
+
+
+def audit_statement(rows, statement_rows, opts):
+    """Audit statement summary rows against activity rows.
+
+    Returns (findings, statement_summary) where statement_summary
+    is a list of per-currency reconciliation entries.
+    """
+    tolerance = opts["tolerance"]
+    findings = []
+    activity_by_currency = defaultdict(list)
+    for row in rows:
+        if row["currency"]:
+            activity_by_currency[row["currency"]].append(row)
+
+    seen_currencies = set()
+    statement_summary = []
+    for stmt in statement_rows:
+        currency = stmt["currency"]
+        if not currency:
+            if len(activity_by_currency) == 1:
+                currency = next(iter(activity_by_currency))
+            elif not activity_by_currency:
+                currency = "(none)"
+            else:
+                findings.append(Finding(
+                    "statement row %d" % stmt["line"],
+                    "missing-currency", "error",
+                    "statement row has no currency and the "
+                    "activity file spans multiple currencies"))
+                continue
+        if currency in seen_currencies:
+            findings.append(Finding(
+                currency, "duplicate-statement-currency", "error",
+                "statement summary has more than one row for %s"
+                % currency))
+            continue
+        seen_currencies.add(currency)
+
+        for field, label in (("beginning", "beginning balance"),
+                             ("ending", "ending balance"),
+                             ("fees", "fees")):
+            if not stmt[field + "_valid"]:
+                findings.append(Finding(
+                    currency, "invalid-amount", "error",
+                    "statement %s %r is not a readable amount"
+                    % (label, stmt[field + "_raw"])))
+
+        act_group = activity_by_currency.get(currency, [])
+        act_net = sum(
+            (item["net"] for item in act_group
+             if item["net"] is not None), ZERO)
+        act_fees = sum(
+            (fee_cost(item) for item in act_group
+             if fee_cost(item) is not None), ZERO)
+
+        beginning = stmt["beginning_balance"]
+        ending = stmt["ending_balance"]
+        movement = None
+        bal_diff = None
+        matched = True
+        if beginning is not None and ending is not None:
+            movement = ending - beginning
+            bal_diff = movement - act_net
+            if abs(bal_diff) > tolerance:
+                matched = False
+                findings.append(Finding(
+                    currency, "statement-balance-mismatch",
+                    "error",
+                    "statement beginning %s to ending %s moves "
+                    "by %s, but activity net is %s across %d "
+                    "row(s), a difference of %s"
+                    % (money_text(beginning), money_text(ending),
+                       money_text(movement), money_text(act_net),
+                       len(act_group), money_text(bal_diff))))
+        elif stmt["beginning_valid"] and stmt["ending_valid"]:
+            matched = False
+            findings.append(Finding(
+                currency, "missing-amount", "error",
+                "statement row for %s is missing beginning or "
+                "ending balance" % currency))
+
+        stated_fees = stmt["fees"]
+        fee_diff = None
+        if stmt["has_fees_column"] and stmt["fees_valid"] \
+                and stated_fees is not None:
+            if abs(stated_fees - act_fees) <= tolerance:
+                fee_diff = stated_fees - act_fees
+            elif stated_fees <= ZERO \
+                    and abs(-stated_fees - act_fees) <= tolerance:
+                fee_diff = -stated_fees - act_fees
+            else:
+                matched = False
+                comparable = (-stated_fees if stated_fees < ZERO
+                              else stated_fees)
+                fee_diff = comparable - act_fees
+                findings.append(Finding(
+                    currency, "statement-fee-mismatch", "error",
+                    "statement fees %s do not match activity "
+                    "fee total %s across %d row(s), a difference "
+                    "of %s"
+                    % (money_text(stated_fees),
+                       money_text(act_fees),
+                       len(act_group), money_text(fee_diff))))
+
+        statement_summary.append({
+            "currency": currency,
+            "beginning_balance": money_text(beginning),
+            "ending_balance": money_text(ending),
+            "statement_movement": money_text(movement),
+            "activity_net": money_text(act_net),
+            "balance_difference": money_text(bal_diff),
+            "statement_fees": (
+                money_text(stated_fees)
+                if stated_fees is not None else None),
+            "activity_fees": money_text(act_fees),
+            "fee_difference": (
+                money_text(fee_diff)
+                if fee_diff is not None else None),
+            "activity_rows": len(act_group),
+            "matched": matched,
+        })
+
+    for currency in sorted(activity_by_currency):
+        if currency not in seen_currencies:
+            act_group = activity_by_currency[currency]
+            act_net = sum(
+                (item["net"] for item in act_group
+                 if item["net"] is not None), ZERO)
+            act_fees = sum(
+                (fee_cost(item) for item in act_group
+                 if fee_cost(item) is not None), ZERO)
+            findings.append(Finding(
+                currency, "statement-missing-currency", "warning",
+                "activity has %d row(s) in %s (net %s, fees %s) "
+                "but the statement summary has no %s row"
+                % (len(act_group), currency,
+                   money_text(act_net), money_text(act_fees),
+                   currency)))
+
+    return findings, statement_summary
 
 
 def _subject(row):
@@ -1466,6 +1727,29 @@ def render_text(summary, findings, opts, as_of):
                          % (entry["currency"], entry["rows"],
                             entry["gross"], entry["fees"],
                             entry["net"]))
+    if summary.get("statement"):
+        lines.append("")
+        lines.append("Statement reconciliation:")
+        lines.append(
+            "%-8s %10s %10s %10s %10s %10s %10s %10s %-8s"
+            % ("currency", "begin", "end", "movement", "act net",
+               "diff", "stmt fee", "act fee", "status"))
+        for entry in summary["statement"]:
+            stmt_fee = (entry["statement_fees"]
+                        if entry["statement_fees"] is not None
+                        else "-")
+            status = "OK" if entry["matched"] else "MISMATCH"
+            lines.append(
+                "%-8s %10s %10s %10s %10s %10s %10s %10s %-8s"
+                % (entry["currency"],
+                   entry["beginning_balance"],
+                   entry["ending_balance"],
+                   entry["statement_movement"],
+                   entry["activity_net"],
+                   entry["balance_difference"],
+                   stmt_fee,
+                   entry["activity_fees"],
+                   status))
     if summary["monthly"]:
         lines.append("")
         lines.append("Monthly summary:")
@@ -1643,6 +1927,10 @@ def build_parser():
         default=DEFAULT_MAX_EXAMPLES,
         help="findings shown per code in the text report "
         "(default: 5)")
+    parser.add_argument(
+        "--statement", default=None,
+        help="PayPal monthly statement summary CSV to "
+        "audit against the activity rows")
     parser.add_argument("--out", default=None,
                         help="write the report to a file")
     parser.add_argument("--version", action="version",
@@ -1696,7 +1984,21 @@ def main(argv=None):
         print("error: %s" % exc, file=sys.stderr)
         return 2
     findings.extend(audit(rows, as_of, opts))
+    statement_summary = None
+    if args.statement is not None:
+        try:
+            stmt_rows, stmt_findings = parse_statement(
+                args.statement)
+        except ValueError as exc:
+            print("error: %s" % exc, file=sys.stderr)
+            return 2
+        findings.extend(stmt_findings)
+        audit_stmt_findings, statement_summary = audit_statement(
+            rows, stmt_rows, opts)
+        findings.extend(audit_stmt_findings)
     summary = summarize(rows, findings)
+    if statement_summary is not None:
+        summary["statement"] = statement_summary
     report_format = "json" if args.json else args.format
     if report_format == "json":
         report = render_json(summary, findings, as_of)
