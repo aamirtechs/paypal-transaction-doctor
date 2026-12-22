@@ -1328,11 +1328,21 @@ def summarize(rows, findings):
     for row in rows:
         name = counterparty(row) or "(no counterparty)"
         entry = parties.setdefault(name, {
-            "counterparty": name, "rows": 0, "gross": ZERO,
-            "net": ZERO, "errors": 0, "warnings": 0})
+            "counterparty": name, "rows": 0, "sales": 0,
+            "gross": ZERO, "gross_in": ZERO, "fees": ZERO,
+            "refunds": ZERO, "net": ZERO, "errors": 0,
+            "warnings": 0})
         entry["rows"] += 1
+        if is_sale(row):
+            entry["sales"] += 1
+            if row["gross"] is not None and row["gross"] > ZERO:
+                entry["gross_in"] += row["gross"]
         if row["gross"] is not None:
             entry["gross"] += row["gross"]
+            if is_refund(row):
+                entry["refunds"] += abs(row["gross"])
+        if row["fee"] is not None and row["fee"] < ZERO:
+            entry["fees"] += abs(row["fee"])
         if row["net"] is not None:
             entry["net"] += row["net"]
         entry["errors"] += by_line[row["line"]][0]
@@ -1340,11 +1350,18 @@ def summarize(rows, findings):
     per_counterparty = []
     for entry in parties.values():
         score = 10 * entry["errors"] + 3 * entry["warnings"]
+        fee_share = (
+            round(float(entry["fees"] / entry["gross_in"] * 100), 1)
+            if entry["gross_in"] > ZERO else None)
         per_counterparty.append({
             "counterparty": entry["counterparty"],
             "rows": entry["rows"],
+            "sales": entry["sales"],
             "gross": money_text(entry["gross"]),
+            "fees": money_text(entry["fees"]),
+            "refunds": money_text(entry["refunds"]),
             "net": money_text(entry["net"]),
+            "fee_share_percent": fee_share,
             "errors": entry["errors"],
             "warnings": entry["warnings"],
             "score": score,
@@ -1495,6 +1512,29 @@ def render_text(summary, findings, opts, as_of):
                             entry["net"], entry["errors"],
                             entry["warnings"], entry["score"],
                             entry["risk"]))
+        lines.append("")
+        lines.append(
+            "Per-counterparty money table (highest fee share first):")
+        lines.append("%-24s %5s %10s %10s %10s %10s %6s"
+                     % ("counterparty", "sales", "gross", "fees",
+                        "refunds", "net", "fee %"))
+        ranked = sorted(
+            summary["per_counterparty"],
+            key=lambda e: (
+                e["fee_share_percent"] is None,
+                -(e["fee_share_percent"] or 0),
+                e["counterparty"],
+            ),
+        )
+        for entry in ranked[:10]:
+            fee_share = ("%.1f" % entry["fee_share_percent"]
+                         if entry["fee_share_percent"]
+                         is not None else "-")
+            lines.append("%-24s %5d %10s %10s %10s %10s %6s"
+                         % (entry["counterparty"][:24],
+                            entry["sales"], entry["gross"],
+                            entry["fees"], entry["refunds"],
+                            entry["net"], fee_share))
     if findings:
         lines.append("")
         lines.append("Findings by code:")

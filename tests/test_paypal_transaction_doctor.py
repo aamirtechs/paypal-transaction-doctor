@@ -1152,5 +1152,40 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(summary["net_total"], "115.67")
 
 
+class PerCounterpartyMoneyTests(unittest.TestCase):
+    def test_two_counterparties_and_refund_only(self):
+        rows = [
+            sale(txn="A1", name="High Fee Buyer", gross="100.00",
+                 Fee="-10.00", Net="90.00"),
+            sale(txn="B1", name="Low Fee Buyer", gross="100.00",
+                 Fee="-2.00", Net="98.00"),
+            refund(txn="R1", name="Refund Only", gross="-20.00",
+                   reference="OLD1", Fee="0.00", Net="-20.00"),
+        ]
+        _, _, summary = audit_rows(rows)
+        by_name = {
+            e["counterparty"]: e for e in summary["per_counterparty"]
+        }
+        self.assertEqual(by_name["High Fee Buyer"]["sales"], 1)
+        self.assertEqual(by_name["High Fee Buyer"]["fees"], "10.00")
+        self.assertEqual(by_name["High Fee Buyer"]["refunds"], "0.00")
+        self.assertEqual(by_name["High Fee Buyer"]["net"], "90.00")
+        self.assertEqual(
+            by_name["High Fee Buyer"]["fee_share_percent"], 10.0)
+        self.assertEqual(
+            by_name["Low Fee Buyer"]["fee_share_percent"], 2.0)
+        self.assertEqual(by_name["Refund Only"]["sales"], 0)
+        self.assertEqual(by_name["Refund Only"]["refunds"], "20.00")
+        self.assertIsNone(by_name["Refund Only"]["fee_share_percent"])
+
+        text = doctor.render_text(
+            summary, [], doctor.default_opts(), AS_OF)
+        self.assertIn("Per-counterparty money table", text)
+        self.assertLess(
+            text.index("High Fee Buyer"),
+            text.index("Low Fee Buyer"),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
