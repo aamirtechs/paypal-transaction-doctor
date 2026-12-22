@@ -351,7 +351,9 @@ breakdowns, a monthly summary per month and currency
 (rows, gross, fees, refunds, net and fee share), a
 per-counterparty health table ranked riskiest first
 (risk score 10 per error and 3 per warning; HIGH at 20
-or more, MEDIUM at 6 or more), and findings by code. In
+or more, MEDIUM at 6 or more), a per-counterparty money
+table ranked by fee share descending (sales, gross,
+fees, refunds, net and fee share), and findings by code. In
 JSON, money totals are exact two place strings, never
 floats.
 

@@ -958,6 +958,68 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(
             summary["type_counts"]["express checkout payment"], 1)
 
+    def test_two_counterparties_money_and_ranking(self):
+        rows = [
+            sale("TXN1", gross="100.00", name="Alice Baker"),
+            sale("TXN2", gross="40.00", name="Carol Diaz",
+                 time="11:00:00", Fee="-8.00", Net="32.00"),
+            refund("TXNR1", gross="-20.00", reference="TXN1",
+                   name="Alice Baker", Fee="0.00", Net="-20.00"),
+        ]
+        _, findings, summary = audit_rows(rows)
+        by_name = {entry["counterparty"]: entry
+                   for entry in summary["per_counterparty"]}
+        self.assertEqual(by_name["Alice Baker"]["sales"], 1)
+        self.assertEqual(by_name["Alice Baker"]["gross"], "80.00")
+        self.assertEqual(by_name["Alice Baker"]["fees"], "3.98")
+        self.assertEqual(by_name["Alice Baker"]["refunds"], "20.00")
+        self.assertEqual(by_name["Alice Baker"]["net"], "76.02")
+        self.assertEqual(
+            by_name["Alice Baker"]["fee_share_percent"], 4.0)
+        self.assertEqual(by_name["Carol Diaz"]["sales"], 1)
+        self.assertEqual(by_name["Carol Diaz"]["gross"], "40.00")
+        self.assertEqual(by_name["Carol Diaz"]["fees"], "8.00")
+        self.assertEqual(by_name["Carol Diaz"]["refunds"], "0.00")
+        self.assertEqual(by_name["Carol Diaz"]["net"], "32.00")
+        self.assertEqual(
+            by_name["Carol Diaz"]["fee_share_percent"], 20.0)
+        text = doctor.render_text(
+            summary, findings, doctor.default_opts(), AS_OF)
+        self.assertIn(
+            "Per-counterparty money table (highest fee share first):",
+            text)
+        money_section = text.split(
+            "Per-counterparty money table (highest fee share first):"
+        )[1]
+        self.assertLess(
+            money_section.index("Carol Diaz"),
+            money_section.index("Alice Baker"))
+
+    def test_counterparty_refunds_only(self):
+        rows = [
+            sale("TXN1", gross="100.00", name="Alice Baker"),
+            refund("TXNR1", gross="-25.00", reference="TXNOLD",
+                   name="Refund Only", Fee="1.00", Net="-24.00"),
+        ]
+        _, findings, summary = audit_rows(rows)
+        by_name = {entry["counterparty"]: entry
+                   for entry in summary["per_counterparty"]}
+        ro = by_name["Refund Only"]
+        self.assertEqual(ro["sales"], 0)
+        self.assertEqual(ro["gross"], "-25.00")
+        self.assertEqual(ro["fees"], "-1.00")
+        self.assertEqual(ro["refunds"], "25.00")
+        self.assertEqual(ro["net"], "-24.00")
+        self.assertIsNone(ro["fee_share_percent"])
+        text = doctor.render_text(
+            summary, findings, doctor.default_opts(), AS_OF)
+        money_section = text.split(
+            "Per-counterparty money table (highest fee share first):"
+        )[1]
+        self.assertLess(
+            money_section.index("Alice Baker"),
+            money_section.index("Refund Only"))
+
 
 def run_cli(argv, stdin_text=None):
     stdout = io.StringIO()
@@ -1150,6 +1212,23 @@ class SampleTests(unittest.TestCase):
         _, _, summary = self.audit_sample("clean.csv")
         self.assertEqual(summary["gross_in"], "245.00")
         self.assertEqual(summary["net_total"], "115.67")
+
+    def test_bundled_examples_per_counterparty_hand_sums(self):
+        for name in ("clean.csv", "warnings-only.csv", "sample.csv"):
+            _, _, summary = self.audit_sample(name)
+            parties = summary["per_counterparty"]
+            self.assertEqual(
+                sum(Decimal(e["gross"]) for e in parties),
+                Decimal(summary["gross_total"]))
+            self.assertEqual(
+                sum(Decimal(e["fees"]) for e in parties),
+                Decimal(summary["fees"]))
+            self.assertEqual(
+                sum(Decimal(e["refunds"]) for e in parties),
+                Decimal(summary["refunds"]))
+            self.assertEqual(
+                sum(Decimal(e["net"]) for e in parties),
+                Decimal(summary["net_total"]))
 
 
 if __name__ == "__main__":
