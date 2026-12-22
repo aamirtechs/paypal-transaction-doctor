@@ -1,0 +1,7 @@
+Date,Time,Time Zone,Name,Type,Status,Currency,Gross,Fee,Net,From Email Address,Transaction ID,Reference Txn ID,Invoice Number,Balance,Balance Impact
+12/01/2026,09:15:00,PST,Alice Baker,Express Checkout Payment,Completed,USD,100.00,-3.98,96.02,alice@example.com,TXN1001,,INV-1,96.02,Credit
+12/03/2026,10:02:00,PST,Bob Chen,Express Checkout Payment,Completed,USD,50.00,-2.24,47.76,bob@example.com,TXN1002,,INV-2,143.78,Credit
+12/05/2026,11:40:00,PST,Carol Diaz,Website Payment,Completed,USD,20.00,-1.19,18.81,carol@example.com,TXN1003,,INV-3,162.59,Credit
+12/07/2026,08:05:00,PST,Carol Diaz,Refund,Completed,USD,-20.00,1.19,-18.81,carol@example.com,TXN1004,TXN1003,,143.78,Debit
+12/09/2026,07:30:00,PST,,General Withdrawal,Completed,USD,-100.00,0.00,-100.00,,TXN1005,,,43.78,Debit
+12/11/2026,14:22:00,PST,Dan Evans,Express Checkout Payment,Completed,USD,75.00,-3.11,71.89,dan@example.com,TXN1006,,INV-4,115.67,Credit

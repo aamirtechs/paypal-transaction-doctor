@@ -1,0 +1,2342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayPal Transaction Doctor - AamirTechs</title>
+<style>
+:root{--navy:#0b1f3a;--gold:#d4a72c;--bg:#f6f8fb;--ink:#1c2733;--muted:#5b6b7c;--line:#d9e1ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:28px 20px;border-bottom:4px solid var(--gold)}
+header .wrap{max-width:880px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:1.6rem}
+header p{margin:0;color:#c8d4e4}
+main{max-width:880px;margin:24px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 1px 3px rgba(11,31,58,.08)}
+label{display:block;font-weight:600;margin:14px 0 6px}
+.card>label:first-child{margin-top:0}
+textarea{width:100%;min-height:180px;padding:10px;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem}
+input[type=text],input[type=number],select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:.95rem;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:4px}
+.grid label{margin:0 0 6px}
+.checks{display:flex;flex-wrap:wrap;gap:16px;margin-top:10px}
+.checks label{margin:0;font-weight:400}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{background:var(--navy);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer}
+button.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+button.gold{background:var(--gold);color:#0b1f3a;font-weight:600}
+pre{background:#0b1f3a;color:#eef3f9;border-radius:8px;padding:16px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;min-height:60px;font-size:.85rem}
+footer{max-width:880px;margin:0 auto 32px;padding:0 20px;color:var(--muted);font-size:.9rem}
+footer a{color:var(--navy)}
+.hint{color:var(--muted);font-size:.85rem;margin-top:6px;font-weight:400}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>PayPal Transaction Doctor</h1><p>Audit a PayPal activity download CSV offline: gross and fee not adding up to net, duplicate transaction ids, refunds over the original, fee rate outliers, unresolved holds, conversion rate jumps, negative running balance, and repeat chargebacks. Money is exact decimal arithmetic, never float.</p></div></header>
+<main><div class="card">
+<label for="file">Input activity file</label>
+<input type="file" id="file" accept=".csv,.tsv,.txt,text/csv,text/plain">
+<label for="input">Or paste the activity download</label>
+<textarea id="input" spellcheck="false" placeholder="Paste a PayPal activity download here, comma, tab, semicolon or pipe separated, or load the sample."></textarea>
+<label>Options</label>
+<div class="grid">
+<div><label for="opt-format">Output <span class="hint">(--format)</span></label><select id="opt-format"><option value="text">Text</option><option value="json">JSON</option><option value="csv">CSV</option></select></div>
+<div><label for="opt-as-of">As of <span class="hint">(--as-of)</span></label><input type="text" id="opt-as-of" placeholder="YYYY-MM-DD"></div>
+<div><label for="opt-tolerance">Tolerance <span class="hint">(--tolerance)</span></label><input type="text" id="opt-tolerance" value="0.01"></div>
+<div><label for="opt-fee-rate">Fee rate <span class="hint">(--fee-rate)</span></label><input type="text" id="opt-fee-rate" value="0.0349"></div>
+<div><label for="opt-fee-fixed">Fee fixed <span class="hint">(--fee-fixed)</span></label><input type="text" id="opt-fee-fixed" value="0.49"></div>
+<div><label for="opt-fx-tolerance">FX tolerance <span class="hint">(--fx-tolerance)</span></label><input type="text" id="opt-fx-tolerance" value="0.05"></div>
+<div><label for="opt-large-transfer">Large transfer <span class="hint">(--large-transfer)</span></label><input type="text" id="opt-large-transfer" value="1000"></div>
+<div><label for="opt-stale-days">Stale days <span class="hint">(--stale-days)</span></label><input type="text" id="opt-stale-days" value="21"></div>
+<div><label for="opt-fail-on">Fail on <span class="hint">(--fail-on)</span></label><select id="opt-fail-on"><option value="error">Error</option><option value="warning">Warning</option><option value="never">Never</option></select></div>
+<div><label for="opt-max">Max examples <span class="hint">(--max-examples)</span></label><input type="number" id="opt-max" step="1" value="5"></div>
+</div>
+<div class="checks">
+<label><input type="checkbox" id="opt-json"> JSON (--json)</label>
+<label><input type="checkbox" id="opt-check"> Check (--check)</label>
+<label><input type="checkbox" id="opt-strict"> Strict (--strict)</label>
+<label><input type="checkbox" id="opt-verbose"> Verbose</label>
+</div>
+<div class="row"><button class="gold" id="run" type="button">Run check</button><button class="alt" id="sample" type="button">Load sample</button><button class="alt" id="download" type="button">Download report</button></div>
+<p class="hint">The delimiter is auto-detected from the header, exactly as in the CLI. The --check, --strict and --fail-on flags only set the CLI exit code, so they never change the report above; --json is a shortcut for the JSON output format. Empty option fields mean the CLI default.</p>
+<label for="out">Report</label>
+<pre id="out">Your report will appear here.</pre>
+</div></main>
+<footer>
+<p>Built by AamirTechs. <a href="https://aamirtechs.github.io/">All tools</a> | <a href="https://github.com/aamirtechs/paypal-transaction-doctor">Source</a></p>
+<p>Privacy: this tool runs 100% in your browser, nothing is uploaded.</p>
+</footer>
+<script id="core">
+// Pure logic port of paypal_transaction_doctor.py. No DOM access
+// in this block. Money is a Decimal port on BigInt coefficients
+// with the default CPython decimal context: 28 significant
+// digits, round half even, Emax 999999.
+// Pure logic port of paypal_transaction_doctor.py. No DOM access
+// in this block. Money is a Decimal port on BigInt coefficients
+// with the default CPython decimal context: 28 significant
+// digits, round half even, Emax 999999.
+var PY_WS_CLASS = "\\t\\n\\v\\f\\r \\x1c-\\x1f\\x85\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+var PY_STRIP_RE = new RegExp("^[" + PY_WS_CLASS + "]+|[" + PY_WS_CLASS + "]+$", "g");
+var PY_SPLIT_RE = new RegExp("[" + PY_WS_CLASS + "]+");
+function pyStrip(s) { return String(s).replace(PY_STRIP_RE, ""); }
+function pySplit(s) {
+  var t = pyStrip(s);
+  return t === "" ? [] : t.split(PY_SPLIT_RE);
+}
+function cpLen(s) { return Array.from(String(s)).length; }
+function cmpPyStr(a, b) {
+  var aa = Array.from(String(a)), bb = Array.from(String(b));
+  var n = Math.min(aa.length, bb.length);
+  for (var i = 0; i < n; i++) {
+    var ca = aa[i].codePointAt(0), cb = bb[i].codePointAt(0);
+    if (ca !== cb) return ca < cb ? -1 : 1;
+  }
+  return aa.length === bb.length ? 0 : (aa.length < bb.length ? -1 : 1);
+}
+var NON_PRINTABLE_RE = /[\p{C}\p{Z}]/u;
+function hexPad(cp, w) { var h = cp.toString(16); while (h.length < w) h = "0" + h; return h; }
+function pyRepr(s) {
+  s = String(s);
+  var quote = "'";
+  if (s.indexOf("'") >= 0 && s.indexOf('"') < 0) quote = '"';
+  var out = quote;
+  for (const ch of s) {
+    var cp = ch.codePointAt(0);
+    if (ch === quote || ch === "\\") out += "\\" + ch;
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (cp === 0x20 || !NON_PRINTABLE_RE.test(ch)) out += ch;
+    else if (cp < 0x100) out += "\\x" + hexPad(cp, 2);
+    else if (cp < 0x10000) out += "\\u" + hexPad(cp, 4);
+    else out += "\\U" + hexPad(cp, 8);
+  }
+  return out + quote;
+}
+function FatalError(message) {
+  var e = new Error(message); e.isFatal = true; return e;
+}
+function decInvalid() {
+  return FatalError("decimal.InvalidOperation: " +
+                    "[<class 'decimal.InvalidOperation'>]");
+}
+// Unicode decimal digit blocks: [first code point, value of first].
+var ND_BLOCKS = [[48, 0], [1632, 0], [1776, 0], [1984, 0], [2406, 0], [2534, 0], [2662, 0], [2790, 0], [2918, 0], [3046, 0], [3174, 0], [3302, 0], [3430, 0], [3558, 0], [3664, 0], [3792, 0], [3872, 0], [4160, 0], [4240, 0], [6112, 0], [6160, 0], [6470, 0], [6608, 0], [6784, 0], [6800, 0], [6992, 0], [7088, 0], [7232, 0], [7248, 0], [42528, 0], [43216, 0], [43264, 0], [43472, 0], [43504, 0], [43600, 0], [44016, 0], [65296, 0], [66720, 0], [68912, 0], [69734, 0], [69872, 0], [69942, 0], [70096, 0], [70384, 0], [70736, 0], [70864, 0], [71248, 0], [71360, 0], [71472, 0], [71904, 0], [72016, 0], [72784, 0], [73040, 0], [73120, 0], [73552, 0], [92768, 0], [92864, 0], [93008, 0], [120782, 0], [120792, 0], [120802, 0], [120812, 0], [120822, 0], [123200, 0], [123632, 0], [124144, 0], [125264, 0], [130032, 0]];
+function digitValue(ch) {
+  var cp = ch.codePointAt(0);
+  for (var i = 0; i < ND_BLOCKS.length; i++) {
+    if (cp >= ND_BLOCKS[i][0] && cp < ND_BLOCKS[i][0] + 10)
+      return cp - ND_BLOCKS[i][0];
+  }
+  return null;
+}
+function foldDigits(s) {
+  var out = "";
+  for (const ch of String(s)) {
+    var v = digitValue(ch);
+    out += v !== null ? String(v) : ch;
+  }
+  return out;
+}
+// Python format(value, ".Nf"): round half even on the exact binary
+// double, unlike Number.prototype.toFixed.
+function formatFixedPy(value, decimals) {
+  if (Number.isNaN(value)) return "nan";
+  if (value === Infinity) return "inf";
+  if (value === -Infinity) return "-inf";
+  var sign = "";
+  var v = value;
+  if (v < 0 || Object.is(v, -0)) { sign = "-"; v = -v; }
+  var scale = 10n ** BigInt(decimals);
+  var scaled;
+  if (v === 0) {
+    scaled = 0n;
+  } else {
+    var buf = new DataView(new ArrayBuffer(8));
+    buf.setFloat64(0, v);
+    var bits = buf.getBigUint64(0);
+    var expBits = Number((bits >> 52n) & 0x7ffn);
+    var frac = bits & ((1n << 52n) - 1n);
+    var mant, exp;
+    if (expBits === 0) { mant = frac; exp = -1074; }
+    else { mant = frac + (1n << 52n); exp = expBits - 1075; }
+    var num = mant * scale, den = 1n;
+    if (exp >= 0) num = num << BigInt(exp);
+    else den = den << BigInt(-exp);
+    var q = num / den, r = num % den;
+    if (r * 2n > den || (r * 2n === den && q % 2n === 1n)) q += 1n;
+    scaled = q;
+  }
+  var digits = scaled.toString();
+  if (decimals === 0) return sign + digits;
+  while (digits.length <= decimals) digits = "0" + digits;
+  return sign + digits.slice(0, digits.length - decimals) + "." +
+    digits.slice(digits.length - decimals);
+}
+// Python round(value, 1) on a float, then repr() of the result
+// for JSON. The round is half even on the exact double.
+function pyRound1(value) {
+  if (!isFinite(value)) return value;
+  return parseFloat(formatFixedPy(value, 1));
+}
+function pyFloatRepr(value) {
+  if (Number.isNaN(value)) return "NaN";
+  if (value === Infinity) return "Infinity";
+  if (value === -Infinity) return "-Infinity";
+  if (value === 0) return Object.is(value, -0) ? "-0.0" : "0.0";
+  var sign = value < 0 ? "-" : "";
+  var s = String(Math.abs(value));
+  var digits, exp10;
+  var ePos = s.indexOf("e");
+  if (ePos >= 0) {
+    var mant = s.slice(0, ePos).replace(".", "");
+    digits = mant.replace(/0+$/, "") || "0";
+    exp10 = parseInt(s.slice(ePos + 1), 10);
+  } else if (s.indexOf(".") >= 0) {
+    var parts = s.split(".");
+    if (parts[0] !== "0") {
+      exp10 = parts[0].length - 1;
+      digits = (parts[0] + parts[1]).replace(/0+$/, "") || "0";
+    } else {
+      var zeros = 0;
+      while (zeros < parts[1].length && parts[1][zeros] === "0") zeros++;
+      exp10 = -(zeros + 1);
+      digits = parts[1].slice(zeros).replace(/0+$/, "") || "0";
+    }
+  } else {
+    exp10 = s.length - 1;
+    digits = s.replace(/0+$/, "") || "0";
+  }
+  if (exp10 >= 16 || exp10 < -4) {
+    var mantissa = digits[0] +
+      (digits.length > 1 ? "." + digits.slice(1) : "");
+    var eSign = exp10 < 0 ? "-" : "+";
+    var eDigits = String(Math.abs(exp10));
+    if (eDigits.length < 2) eDigits = "0" + eDigits;
+    return sign + mantissa + "e" + eSign + eDigits;
+  }
+  if (exp10 >= 0) {
+    var intPart = digits.slice(0, exp10 + 1);
+    while (intPart.length < exp10 + 1) intPart += "0";
+    var fracPart = digits.slice(exp10 + 1);
+    return sign + intPart + "." + (fracPart || "0");
+  }
+  return sign + "0." + "0".repeat(-exp10 - 1) + digits;
+}
+function PyFloat(value) { this.value = value; }
+function pyJsonEscape(s) {
+  var out = '"';
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i), ch = s[i];
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (ch === "\b") out += "\\b";
+    else if (ch === "\f") out += "\\f";
+    else if (c < 0x20 || c > 0x7e) {
+      var hex = c.toString(16);
+      while (hex.length < 4) hex = "0" + hex;
+      out += "\\u" + hex;
+    } else out += ch;
+  }
+  return out + '"';
+}
+function pyJson(value, ind) {
+  var pad = " ".repeat(ind), pad2 = " ".repeat(ind + 2);
+  if (value === null || value === undefined) return "null";
+  if (value === true) return "true";
+  if (value === false) return "false";
+  if (value instanceof PyFloat) return pyFloatRepr(value.value);
+  if (typeof value === "number" || typeof value === "bigint")
+    return String(value);
+  if (typeof value === "string") return pyJsonEscape(value);
+  if (Array.isArray(value)) {
+    if (!value.length) return "[]";
+    return "[\n" + value.map(function (item) {
+      return pad2 + pyJson(item, ind + 2);
+    }).join(",\n") + "\n" + pad + "]";
+  }
+  // Maps keep Python dict insertion order even for numeric keys.
+  var keys = value instanceof Map ? Array.from(value.keys())
+                                  : Object.keys(value);
+  if (!keys.length) return "{}";
+  return "{\n" + keys.map(function (k) {
+    var v = value instanceof Map ? value.get(k) : value[k];
+    return pad2 + pyJsonEscape(k) + ": " + pyJson(v, ind + 2);
+  }).join(",\n") + "\n" + pad + "}";
+}
+// ---- Decimal port -------------------------------------------------
+// A Decimal is {neg, coef, exp, special}: value is
+// (neg ? -1 : 1) * coef * 10^exp with coef a BigInt magnitude,
+// or special is "inf", "nan" or "snan". Operations apply the
+// default context (28 digits, half even) exactly where CPython
+// does: addition, subtraction, multiplication, division, unary
+// minus and abs. Construction, comparison and quantize to cents
+// are exact, and quantize past 28 digits is the same fatal
+// InvalidOperation the CLI dies with.
+function Dec(neg, coef, exp, special) {
+  return { neg: !!neg, coef: coef, exp: exp, special: special || null };
+}
+var DEC_ZERO = Dec(false, 0n, 0);
+function decDigits(d) { return d.coef.toString().length; }
+function decAdjusted(d) {
+  return d.coef === 0n ? d.exp : d.exp + decDigits(d) - 1;
+}
+function decIsZero(d) { return !d.special && d.coef === 0n; }
+function parseDecimalString(text) {
+  // Decimal(str): surrounding whitespace from a set that includes
+  // the no-break space, a sign, then Infinity, Inf, NaN or sNaN
+  // with an optional digit payload, or a number with underscores
+  // allowed anywhere in the digit runs. Unicode decimal digits
+  // count. Returns null where CPython raises InvalidOperation
+  // with ConversionSyntax.
+  var t = String(text).replace(
+    /^[\t\n\v\f\r \x85\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \x85\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g,
+    "");
+  var neg = false;
+  if (t[0] === "+" || t[0] === "-") {
+    neg = t[0] === "-";
+    t = t.slice(1);
+  }
+  var folded = foldDigits(t);
+  var m = /^(inf(inity)?|s?nan)([0-9_]*)$/i.exec(folded);
+  if (m) {
+    var word = m[1].toLowerCase();
+    if (word === "inf" || word === "infinity") {
+      if (m[3]) return null;
+      return Dec(neg, 0n, 0, "inf");
+    }
+    return Dec(neg, 0n, 0, word === "snan" ? "snan" : "nan");
+  }
+  m = /^([0-9_]*)(?:\.([0-9_]*))?(?:[eE]([+-]?[0-9_]+))?$/.exec(folded);
+  if (!m) return null;
+  var intPart = (m[1] || "").replace(/_/g, "");
+  var fracPart = (m[2] === undefined ? "" : m[2]).replace(/_/g, "");
+  if (intPart === "" && fracPart === "") return null;
+  var exp = -fracPart.length;
+  if (m[3] !== undefined) {
+    var expText = m[3].replace(/_/g, "");
+    var expSign = 1;
+    if (expText[0] === "+" || expText[0] === "-") {
+      expSign = expText[0] === "-" ? -1 : 1;
+      expText = expText.slice(1);
+    }
+    expText = expText.replace(/^0+/, "") || "0";
+    // CPython caps the stored exponent near 10^18; past that the
+    // construction itself is InvalidOperation. A cap far below
+    // that is still exact for every comparison and format here,
+    // because quantize and context operations fail long before.
+    var expVal = expText.length > 15
+      ? 1000000000000000 : parseInt(expText, 10);
+    exp += expSign * expVal;
+  }
+  var coefText = (intPart + fracPart).replace(/^0+(?=\d)/, "");
+  return Dec(neg, BigInt(coefText), exp);
+}
+function decContextRound(d) {
+  if (d.special) {
+    if (d.special === "snan") throw decInvalid();
+    return d;
+  }
+  if (d.coef !== 0n && decAdjusted(d) > 999999) {
+    throw FatalError("decimal.Overflow: " +
+                     "[<class 'decimal.Overflow'>]");
+  }
+  var rounded = decContextRoundTo(d, 28);
+  if (rounded.coef !== 0n && decAdjusted(rounded) > 999999) {
+    throw FatalError("decimal.Overflow: " +
+                     "[<class 'decimal.Overflow'>]");
+  }
+  return rounded;
+}
+function decAbsContext(d) {
+  if (d.special === "snan") throw decInvalid();
+  return decContextRound(Dec(false, d.coef, d.exp, d.special));
+}
+function decNegContext(d) {
+  if (d.special === "snan") throw decInvalid();
+  return decContextRound(Dec(!d.neg, d.coef, d.exp, d.special));
+}
+function decNegExact(d) {
+  return Dec(!d.neg, d.coef, d.exp, d.special);
+}
+function decAbsExact(d) {
+  return Dec(false, d.coef, d.exp, d.special);
+}
+// -1, 0, 1 for ordering comparisons; NaN ordering and any sNaN
+// comparison are fatal, as in CPython.
+function decCmp(a, b) {
+  if (a.special === "snan" || b.special === "snan") throw decInvalid();
+  if (a.special === "nan" || b.special === "nan") throw decInvalid();
+  if (a.special === "inf" || b.special === "inf") {
+    if (a.special === "inf" && b.special === "inf")
+      return a.neg === b.neg ? 0 : (a.neg ? -1 : 1);
+    if (a.special === "inf") return a.neg ? -1 : 1;
+    return b.neg ? 1 : -1;
+  }
+  var aZero = a.coef === 0n, bZero = b.coef === 0n;
+  if (aZero && bZero) return 0;
+  if (a.neg !== b.neg) return a.neg ? -1 : 1;
+  var mag;
+  if (aZero) mag = -1;
+  else if (bZero) mag = 1;
+  else {
+    var adjA = decAdjusted(a), adjB = decAdjusted(b);
+    if (adjA !== adjB) mag = adjA < adjB ? -1 : 1;
+    else {
+      var da = a.coef.toString(), db = b.coef.toString();
+      var len = Math.max(da.length, db.length);
+      da = da.padEnd(len, "0");
+      db = db.padEnd(len, "0");
+      mag = da === db ? 0 : (da < db ? -1 : 1);
+    }
+  }
+  return a.neg ? -mag : mag;
+}
+function decEq(a, b) {
+  if (a.special === "snan" || b.special === "snan") throw decInvalid();
+  if (a.special === "nan" || b.special === "nan") return false;
+  if (a.special || b.special)
+    return a.special === b.special && a.neg === b.neg;
+  return decCmp(a, b) === 0;
+}
+function decAdd(a, b) {
+  if (a.special === "snan" || b.special === "snan") throw decInvalid();
+  if (a.special === "nan" || b.special === "nan")
+    return Dec(false, 0n, 0, "nan");
+  if (a.special === "inf" || b.special === "inf") {
+    if (a.special === "inf" && b.special === "inf" && a.neg !== b.neg)
+      throw decInvalid();
+    return a.special === "inf" ? a : b;
+  }
+  if (a.coef === 0n && b.coef === 0n) {
+    // -0 + -0 is -0; mixed zeros give +0 under half even.
+    return decContextRound(Dec(a.neg && b.neg, 0n,
+                               Math.min(a.exp, b.exp)));
+  }
+  // A dominant operand more than 40 adjusted digits above the
+  // other cannot be moved by it at 28 digit precision.
+  if (a.coef !== 0n && b.coef !== 0n &&
+      Math.abs(decAdjusted(a) - decAdjusted(b)) > 40) {
+    return decContextRound(decAdjusted(a) > decAdjusted(b) ? a : b);
+  }
+  var exp = Math.min(a.exp, b.exp);
+  var spanA = a.exp - exp, spanB = b.exp - exp;
+  if (spanA > 5000 || spanB > 5000 ||
+      decDigits(a) > 5000 || decDigits(b) > 5000) {
+    // Absurd digit counts from a pasted field: pre-rounding to
+    // 50 digits keeps the 28 digit result exact outside a tie
+    // constructed past the 50th digit.
+    a = decContextRoundTo(a, 50);
+    b = decContextRoundTo(b, 50);
+    exp = Math.min(a.exp, b.exp);
+    spanA = a.exp - exp;
+    spanB = b.exp - exp;
+  }
+  var va = a.coef * (10n ** BigInt(spanA));
+  var vb = b.coef * (10n ** BigInt(spanB));
+  if (a.neg) va = -va;
+  if (b.neg) vb = -vb;
+  var sum = va + vb;
+  var neg = sum < 0n;
+  if (neg) sum = -sum;
+  return decContextRound(Dec(neg, sum, exp));
+}
+function decContextRoundTo(d, prec) {
+  // Digit-string rounding, so a coefficient with a hundred
+  // thousand digits from a pasted field rounds in linear time
+  // instead of dividing enormous BigInts.
+  if (d.special) return d;
+  var digits = d.coef.toString();
+  if (digits.length <= prec) return d;
+  var kept = digits.slice(0, prec);
+  var dropped = digits.slice(prec);
+  var roundUp = false;
+  if (dropped[0] > "5") roundUp = true;
+  else if (dropped[0] === "5") {
+    if (/[1-9]/.test(dropped.slice(1))) roundUp = true;
+    else if (kept.charCodeAt(prec - 1) % 2 === 1) roundUp = true;
+  }
+  var q = BigInt(kept);
+  if (roundUp) q += 1n;
+  var exp = d.exp + dropped.length;
+  if (q.toString().length > prec) { q = q / 10n; exp += 1; }
+  return Dec(d.neg, q, exp);
+}
+function decSub(a, b) { return decAdd(a, decNegExact(b)); }
+function decMul100(d) {
+  if (d.special === "snan") throw decInvalid();
+  if (d.special) return d;
+  return decContextRound(Dec(d.neg, d.coef * 100n, d.exp));
+}
+function decDiv(a, b) {
+  if (a.special === "snan" || b.special === "snan") throw decInvalid();
+  if (a.special === "nan" || b.special === "nan")
+    return Dec(false, 0n, 0, "nan");
+  var neg = a.neg !== b.neg;
+  if (a.special === "inf" && b.special === "inf")
+    throw decInvalid();
+  if (a.special === "inf") return Dec(neg, 0n, 0, "inf");
+  if (b.special === "inf") return Dec(neg, 0n, 0);
+  if (b.coef === 0n) {
+    if (a.coef === 0n) throw decInvalid();
+    throw FatalError("decimal.DivisionByZero: " +
+                     "[<class 'decimal.DivisionByZero'>]");
+  }
+  if (a.coef === 0n) return Dec(neg, 0n, a.exp - b.exp);
+  // Scale so the quotient carries 30 digits, then round half
+  // even to the 28 digit context with the remainder as sticky.
+  var scale = 30 - (decDigits(a) - decDigits(b));
+  var num = a.coef, den = b.coef;
+  if (scale >= 0) num = num * (10n ** BigInt(scale));
+  else den = den * (10n ** BigInt(-scale));
+  var q = num / den;
+  var r = num % den;
+  var qDigits = q.toString().length;
+  var exp = a.exp - b.exp - scale;
+  var drop = qDigits - 28;
+  if (drop > 0) {
+    var divisor = 10n ** BigInt(drop);
+    var kept = q / divisor;
+    var dropped = q % divisor;
+    var half = divisor / 2n;
+    var sticky = r !== 0n;
+    if (dropped > half ||
+        (dropped === half && (sticky || kept % 2n === 1n)))
+      kept += 1n;
+    exp += drop;
+    q = kept;
+    if (q.toString().length > 28) { q = q / 10n; exp += 1; }
+  }
+  return decContextRound(Dec(neg, q, exp));
+}
+function decToFloat(d) {
+  if (d.special === "inf") return d.neg ? -Infinity : Infinity;
+  if (d.special) return NaN;
+  if (d.coef === 0n) return d.neg ? -0 : 0;
+  return parseFloat((d.neg ? "-" : "") + d.coef.toString() +
+                    "e" + d.exp);
+}
+// money_text: quantize(CENT) formatted fixed. Exact, half even,
+// and fatal past 28 result digits, as in the CLI.
+function moneyText(d) {
+  if (d === null || d === undefined) return "-";
+  if (d.special) throw decInvalid();
+  var shift = d.exp + 2;
+  var cents;
+  if (d.coef === 0n) {
+    cents = 0n;
+  } else if (shift >= 0) {
+    if (decDigits(d) + shift > 28) throw decInvalid();
+    cents = d.coef * (10n ** BigInt(shift));
+  } else {
+    var drop = -shift;
+    if (drop > decDigits(d) + 1) {
+      cents = 0n;
+    } else {
+      var divisor = 10n ** BigInt(drop);
+      var q = d.coef / divisor;
+      var r = d.coef % divisor;
+      var half = divisor / 2n;
+      if (r > half || (r === half && q % 2n === 1n)) q += 1n;
+      cents = q;
+    }
+    if (cents.toString().length > 28) throw decInvalid();
+  }
+  var digits = cents.toString();
+  while (digits.length < 3) digits = "0" + digits;
+  return (d.neg ? "-" : "") + digits.slice(0, -2) + "." +
+    digits.slice(-2);
+}
+// Dates are {y, m, d, hh, mm, ss, days}; days is a civil day
+// count for comparisons. Only the wall date and time are ever
+// printed or compared, so a timezone offset is validated and
+// then set aside, exactly as the CLI reads .date() and strftime
+// off the aware datetime it parsed.
+function daysFromCivil(y, m, d) {
+  var yy = m <= 2 ? y - 1 : y;
+  var era = Math.floor(yy / 400);
+  var yoe = yy - era * 400;
+  var mp = m > 2 ? m - 3 : m + 9;
+  var doy = Math.floor((153 * mp + 2) / 5) + d - 1;
+  var doe = yoe * 365 + Math.floor(yoe / 4) -
+            Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+function civilFromDays(days) {
+  var z = days + 719468;
+  var era = Math.floor(z / 146097);
+  var doe = z - era * 146097;
+  var yoe = Math.floor((doe - Math.floor(doe / 1460) +
+    Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  var y = yoe + era * 400;
+  var doy = doe - (365 * yoe + Math.floor(yoe / 4) -
+                   Math.floor(yoe / 100));
+  var mp = Math.floor((5 * doy + 2) / 153);
+  var d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  var m = mp < 10 ? mp + 3 : mp - 9;
+  if (m <= 2) y += 1;
+  return { y: y, m: m, d: d };
+}
+function makeDateTime(y, m, d, hh, mm, ss) {
+  hh = hh || 0; mm = mm || 0; ss = ss || 0;
+  if (y < 1 || y > 9999 || m < 1 || m > 12 || d < 1) return null;
+  var leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  var dim = [31, leap ? 29 : 28, 31, 30, 31, 30,
+             31, 31, 30, 31, 30, 31];
+  if (d > dim[m - 1]) return null;
+  if (hh > 23 || mm > 59 || ss > 59) return null;
+  return { y: y, m: m, d: d, hh: hh, mm: mm, ss: ss,
+           days: daysFromCivil(y, m, d) };
+}
+function pad2(n) { return (n < 10 ? "0" : "") + n; }
+// strftime %Y on the CLI platform does not zero pad years
+// under 1000.
+function fmtDate(dt) { return dt.y + "-" + pad2(dt.m) + "-" + pad2(dt.d); }
+function fmtDateTime(dt) {
+  return fmtDate(dt) + " " + pad2(dt.hh) + ":" + pad2(dt.mm);
+}
+function fmtIso(dt) {
+  return fmtDate(dt) + "T" + pad2(dt.hh) + ":" + pad2(dt.mm) +
+    ":" + pad2(dt.ss);
+}
+var MONTH_ABBR = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+                   jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+var MONTH_FULL = { january: 1, february: 2, march: 3, april: 4,
+                   may: 5, june: 6, july: 7, august: 8,
+                   september: 9, october: 10, november: 11,
+                   december: 12 };
+function ndNum(s) { return parseInt(foldDigits(s), 10); }
+function validOffset(sign, hh, mm, ss) {
+  var total = hh * 3600 + mm * 60 + ss;
+  return total < 24 * 3600;
+}
+// datetime.fromisoformat on Python 3.11+: extended and basic
+// dates, week dates, any single character separator, times
+// with optional minutes, seconds and fractional part (dot or
+// comma), and offsets in extended or basic form.
+function parseIsoformat(text) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})([\s\S]([\s\S]*))?$/.exec(text);
+  var y, mo, d, rest = null;
+  if (m) {
+    y = +m[1]; mo = +m[2]; d = +m[3];
+    rest = m[4] !== undefined ? m[5] : null;
+  } else if ((m = /^(\d{4})(\d{2})(\d{2})([\s\S]([\s\S]*))?$/
+              .exec(text))) {
+    y = +m[1]; mo = +m[2]; d = +m[3];
+    rest = m[4] !== undefined ? m[5] : null;
+  } else if ((m = /^(\d{4})-W(\d{2})(?:-(\d))?([\s\S]([\s\S]*))?$/
+              .exec(text)) ||
+             (m = /^(\d{4})W(\d{2})(\d)?([\s\S]([\s\S]*))?$/
+              .exec(text))) {
+    y = +m[1];
+    var week = +m[2];
+    var weekday = m[3] !== undefined ? +m[3] : 1;
+    if (week < 1 || week > 53 || weekday < 1 || weekday > 7)
+      return null;
+    // Monday of ISO week 1 is the Monday of the week holding
+    // January 4. A 53rd week exists only in some years.
+    var jan4 = daysFromCivil(y, 1, 4);
+    var jan4Weekday = ((jan4 + 3) % 7 + 7) % 7; // Monday = 0
+    var week1Monday = jan4 - jan4Weekday;
+    var days = week1Monday + (week - 1) * 7 + (weekday - 1);
+    var c = civilFromDays(days);
+    if (c.y !== y && week === 53) {
+      // The date fell into the next ISO year: no week 53.
+      var nextJan4 = daysFromCivil(y + 1, 1, 4);
+      var nextMonday = nextJan4 - (((nextJan4 + 3) % 7 + 7) % 7);
+      if (days >= nextMonday) return null;
+    }
+    if (c.y < 1 || c.y > 9999) return null;
+    y = c.y; mo = c.m; d = c.d;
+    rest = m[4] !== undefined ? m[5] : null;
+  } else {
+    return null;
+  }
+  if (rest === null || rest === undefined)
+    return makeDateTime(y, mo, d);
+  if (rest === "") return null;
+  var tm = /^(\d{2})(?::(\d{2})(?::(\d{2}))?|(\d{2})(\d{2})?)?(?:[.,](\d+))?([+-][\s\S]*)?$/
+    .exec(rest);
+  if (!tm) return null;
+  var hh = +tm[1];
+  var mm = tm[2] !== undefined ? +tm[2]
+           : (tm[4] !== undefined ? +tm[4] : 0);
+  var ss = tm[3] !== undefined ? +tm[3]
+           : (tm[5] !== undefined ? +tm[5] : 0);
+  if (tm[7] !== undefined) {
+    var off = tm[7];
+    var om = /^([+-])(\d{2})(?::(\d{2})(?::(\d{2})(?:[.,]\d+)?)?|(\d{2})(\d{2})?)?$/
+      .exec(off);
+    if (!om) return null;
+    var oh = +om[2];
+    var omin = om[3] !== undefined ? +om[3]
+               : (om[5] !== undefined ? +om[5] : 0);
+    var osec = om[4] !== undefined ? +om[4]
+               : (om[6] !== undefined ? +om[6] : 0);
+    if (!validOffset(om[1], oh, omin, osec)) return null;
+  }
+  return makeDateTime(y, mo, d, hh, mm, ss);
+}
+// The strptime fallback formats, in CLI order. %Y is four
+// Unicode decimal digits; %m and the tens digits of %d, %H,
+// %M and %S follow the CPython patterns; a space in the format
+// matches any run of whitespace; month names are English,
+// abbreviated for %b and full for %B, case-insensitive.
+var INT_WS_CLASS = "\\t\\n\\v\\f\\r \\x85\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+function parsePyInt(text) {
+  var t = String(text).replace(
+    new RegExp("^[" + INT_WS_CLASS + "]+|[" + INT_WS_CLASS + "]+$",
+               "g"), "");
+  var folded = foldDigits(t);
+  if (!/^[+-]?\d(?:_?\d)*$/.test(folded)) return null;
+  if (folded.replace(/[^0-9]/g, "").length > 4300) return null;
+  return BigInt(folded.replace(/_/g, ""));
+}
+function parseQuantity(text) {
+  if (text === null || text === undefined) return [null, true];
+  var cleaned = pyStrip(text).split(",").join("");
+  if (!cleaned) return [null, true];
+  var value = parsePyInt(cleaned);
+  if (value !== null) {
+    if (value < 0n) return [null, false];
+    return [value, true];
+  }
+  var number = parseDecimalString(cleaned);
+  if (number === null) return [null, false];
+  if (decCmp(number, DEC_ZERO) < 0) return [null, false];
+  if (number.special === "inf") {
+    throw FatalError(
+      "OverflowError: cannot convert Infinity to integer");
+  }
+  var integral;
+  if (number.exp >= 0) integral = true;
+  else if (-number.exp > decDigits(number)) integral = number.coef === 0n;
+  else integral = number.coef % (10n ** BigInt(-number.exp)) === 0n;
+  if (!integral) return [null, false];
+  // The count itself is only ever compared with zero, so a
+  // huge integral quantity is capped instead of materialised.
+  if (number.coef === 0n) return [0n, true];
+  return [1n, true];
+}
+function normalizeHeader(name) {
+  var cleaned = pyStrip(name).toLowerCase().replace(/^\ufeff+/, "");
+  cleaned = cleaned.split("_").join(" ").split("-").join(" ");
+  cleaned = cleaned.split("(").join(" ").split(")").join(" ");
+  return pySplit(cleaned).join(" ");
+}
+function normalizeWord(text) {
+  if (text === null || text === undefined) return "";
+  var out = "";
+  for (const ch of pyStrip(text).toLowerCase()) {
+    if (/[\p{L}\p{N}]/u.test(ch)) out += ch;
+  }
+  return out;
+}
+function normalizeLabel(text) {
+  if (text === null || text === undefined) return "";
+  var cleaned = pyStrip(text).toLowerCase();
+  cleaned = cleaned.split("_").join(" ").split("-").join(" ");
+  return pySplit(cleaned).join(" ");
+}
+// Delimited parsing with CPython csv module semantics for the
+// detected delimiter. Records are read one at a time so a parse
+// error surfaces in file order, after the header checks, as in
+// the CLI. A bare CR inside an unquoted field and a field past
+// the 131072 character limit are fatal.
+function parseNextRecord(text, pos, delimiter) {
+  if (pos >= text.length) return null;
+  var row = [], field = "", fieldCp = 0;
+  var state = 0, touched = false;
+  function append(ch) {
+    field += ch;
+    var code = ch.charCodeAt(0);
+    if (code < 0xDC00 || code > 0xDFFF) fieldCp++;
+    if (fieldCp > 131072)
+      throw FatalError("field larger than field limit (131072)");
+  }
+  function endField() { row.push(field); field = ""; fieldCp = 0; }
+  function finish(nextPos) {
+    if (!touched && row.length === 0 && field === "")
+      return { cells: [], nextPos: nextPos };
+    endField();
+    return { cells: row, nextPos: nextPos };
+  }
+  for (var i = pos; i < text.length; i++) {
+    var ch = text[i];
+    if (state === 2) {
+      if (ch === '"') state = 3; else append(ch);
+      continue;
+    }
+    if (state === 3) {
+      if (ch === '"') { append('"'); state = 2; continue; }
+      state = 1;
+    }
+    if (ch === delimiter) {
+      endField(); state = 0; touched = true; continue;
+    }
+    if (ch === "\r" || ch === "\n") {
+      if (ch === "\r") {
+        if (i + 1 < text.length && text[i + 1] !== "\n")
+          throw FatalError(
+            "new-line character seen in unquoted field - " +
+            "do you need to open the file with newline=''?");
+        return finish(i + 1 < text.length ? i + 2 : i + 1);
+      }
+      return finish(i + 1);
+    }
+    if (state === 0 && ch === '"') { state = 2; touched = true; continue; }
+    append(ch); state = 1; touched = true;
+  }
+  return finish(text.length);
+}
+function detectDelimiter(headerLine) {
+  var best = "\t", bestCount = -1;
+  ["\t", ",", ";", "|"].forEach(function (delim) {
+    var count = headerLine.split(delim).length - 1;
+    if (count > bestCount) { best = delim; bestCount = count; }
+  });
+  return bestCount === 0 ? "," : best;
+}
+function firstSplitLine(text) {
+  var m = /^([^\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029]*)/.exec(text);
+  return m ? m[1] : "";
+}
+var VERSION = "1.0.0";
+var KNOWN_STATUSES = ["completed","pending","denied","failed","refunded","partially refunded","reversed","canceled","cancelled","expired","on hold","held","processing","uncleared","under review","removed","voided","created","settled","cleared","confirmed","disputed","memo","placed","in progress","returned","charged back"];
+var UNRESOLVED_STATUSES = ["pending","on hold","held","uncleared","processing","under review","placed","in progress","created"];
+var DEAD_STATUSES = ["denied","failed","canceled","cancelled","expired","voided","removed"];
+var FIELD_HEADERS = {
+  date: ["date","transaction date","posted date","activity date"],
+  time: ["time","transaction time"],
+  time_zone: ["time zone","timezone","tz"],
+  name: ["name","counterparty","counterparty name","buyer name","sender name","recipient name"],
+  type: ["type","transaction type","description","transaction description","activity type"],
+  description: ["description","transaction description","note","item title"],
+  status: ["status","transaction status","payment status"],
+  currency: ["currency","currency code"],
+  gross: ["gross","gross amount","amount","gross amount amount"],
+  fee: ["fee","fee amount","paypal fee","transaction fee"],
+  net: ["net","net amount"],
+  from_email: ["from email address","from email","sender email","buyer email"],
+  to_email: ["to email address","to email","recipient email"],
+  transaction_id: ["transaction id","txn id","transactionid","id"],
+  reference_id: ["reference txn id","reference transaction id","reference id","related transaction id","parent transaction id"],
+  invoice: ["invoice number","invoice id","invoice","custom number"],
+  balance: ["balance","running balance","balance amount"],
+  balance_impact: ["balance impact"],
+  item_title: ["item title","item name"]
+};
+function decMul(a, b) {
+  if (a.special === "snan" || b.special === "snan") throw decInvalid();
+  if (a.special === "nan" || b.special === "nan") return Dec(false, 0n, 0, "nan");
+  var neg = a.neg !== b.neg;
+  if (a.special === "inf" || b.special === "inf") {
+    if ((a.special === "inf" && b.coef === 0n && !b.special) ||
+        (b.special === "inf" && a.coef === 0n && !a.special)) throw decInvalid();
+    return Dec(neg, 0n, 0, "inf");
+  }
+  return decContextRound(Dec(neg, a.coef * b.coef, a.exp + b.exp));
+}
+function decDivInt(a, n) { return decDiv(a, Dec(false, BigInt(n), 0)); }
+function decIsMultipleOf100(a) {
+  if (a.coef === 0n) return true;
+  // a % 100 == 0 exactly
+  if (a.exp >= 2) return true;
+  return a.coef % (10n ** BigInt(2 - a.exp)) === 0n;
+}
+function decQuantize4(d) {
+  if (d.special) throw decInvalid();
+  var shift = d.exp + 4, scaled;
+  if (d.coef === 0n) scaled = 0n;
+  else if (shift >= 0) {
+    if (decDigits(d) + shift > 28) throw decInvalid();
+    scaled = d.coef * (10n ** BigInt(shift));
+  } else {
+    var drop = -shift;
+    if (drop > decDigits(d) + 1) scaled = 0n;
+    else {
+      var divisor = 10n ** BigInt(drop);
+      var q = d.coef / divisor, r = d.coef % divisor, half = divisor / 2n;
+      if (r > half || (r === half && q % 2n === 1n)) q += 1n;
+      scaled = q;
+    }
+    if (scaled.toString().length > 28) throw decInvalid();
+  }
+  var digits = scaled.toString();
+  while (digits.length < 5) digits = "0" + digits;
+  return (d.neg ? "-" : "") + digits.slice(0, -4) + "." + digits.slice(-4);
+}
+function decSum(values) {
+  var total = DEC_ZERO;
+  values.forEach(function (v) { total = decAdd(total, v); });
+  return total;
+}
+function parseStrptimeFormats(text) {
+  var WS = "[" + PY_WS_CLASS + "]+";
+  var YR = "(\\p{Nd}{4})";
+  var MO = "(1[0-2]|0[1-9]|[1-9])";
+  var DY = "(3[01]|[12]\\p{Nd}|0[1-9]|[1-9]| [1-9])";
+  var HR = "(2[0-3]|[0-1]\\p{Nd}|\\p{Nd})";
+  var MS = "([0-5]\\p{Nd}|\\p{Nd})";
+  var I12 = "(1[0-2]|0[1-9]|[1-9])";
+  var AP = "(AM|PM)";
+  var ABBR = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)";
+  var FULL = "(january|february|march|april|may|june|july|august|september|october|november|december)";
+  // [pattern, year, month, day, hh, mm, ss, monthMapGroup, ampmGroup, is12]
+  var specs = [
+    [YR+"-"+MO+"-"+DY+"T"+HR+":"+MS+":"+MS,1,2,3,4,5,6,0,0,0],
+    [YR+"-"+MO+"-"+DY+WS+HR+":"+MS+":"+MS,1,2,3,4,5,6,0,0,0],
+    [YR+"-"+MO+"-"+DY+WS+HR+":"+MS,1,2,3,4,5,0,0,0,0],
+    [YR+"-"+MO+"-"+DY,1,2,3,0,0,0,0,0,0],
+    [MO+"/"+DY+"/"+YR+WS+HR+":"+MS+":"+MS,3,1,2,4,5,6,0,0,0],
+    [MO+"/"+DY+"/"+YR+WS+HR+":"+MS,3,1,2,4,5,0,0,0,0],
+    [MO+"/"+DY+"/"+YR+WS+I12+":"+MS+":"+MS+WS+AP,3,1,2,4,5,6,0,7,1],
+    [MO+"/"+DY+"/"+YR+WS+I12+":"+MS+WS+AP,3,1,2,4,5,0,0,6,1],
+    [DY+"/"+MO+"/"+YR+WS+HR+":"+MS+":"+MS,3,2,1,4,5,6,0,0,0],
+    [DY+"/"+MO+"/"+YR+WS+HR+":"+MS,3,2,1,4,5,0,0,0,0],
+    [MO+"/"+DY+"/"+YR,3,1,2,0,0,0,0,0,0],
+    [DY+"/"+MO+"/"+YR,3,2,1,0,0,0,0,0,0],
+    [DY+WS+ABBR+WS+YR+WS+HR+":"+MS,3,0,1,4,5,0,2,0,0],
+    [DY+WS+ABBR+WS+YR,3,0,1,0,0,0,2,0,0],
+    [ABBR+WS+DY+WS+YR+WS+HR+":"+MS,3,0,2,4,5,0,1,0,0],
+    [ABBR+WS+DY+WS+YR,3,0,2,0,0,0,1,0,0],
+    [DY+WS+FULL+WS+YR+WS+HR+":"+MS,3,0,1,4,5,0,2,0,0],
+    [FULL+WS+DY+WS+YR+WS+HR+":"+MS,3,0,2,4,5,0,1,0,0],
+    [DY+"-"+ABBR+"-"+YR,3,0,1,0,0,0,2,0,0],
+    [YR+"/"+MO+"/"+DY,1,2,3,0,0,0,0,0,0]
+  ];
+  for (var i = 0; i < specs.length; i++) {
+    var spec = specs[i];
+    var m = new RegExp("^" + spec[0] + "$", "iu").exec(text);
+    if (!m) continue;
+    var month;
+    if (spec[2]) month = ndNum(m[spec[2]]);
+    else {
+      var name = m[spec[7]].toLowerCase();
+      month = MONTH_ABBR[name] || MONTH_FULL[name];
+    }
+    var hh = spec[4] ? ndNum(m[spec[4]]) : 0;
+    if (spec[9]) {
+      var ap = m[spec[8]].toUpperCase();
+      if (ap === "PM" && hh !== 12) hh += 12;
+      if (ap === "AM" && hh === 12) hh = 0;
+    }
+    var r = makeDateTime(ndNum(m[spec[1]]), month, ndNum(m[spec[3]]),
+      hh, spec[5] ? ndNum(m[spec[5]]) : 0, spec[6] ? ndNum(m[spec[6]]) : 0);
+    if (r) return r;
+  }
+  return null;
+}
+function parseTimestamp(text) {
+  if (text === null || text === undefined) return null;
+  text = pyStrip(text);
+  if (!text) return null;
+  var candidate = text;
+  if (candidate.endsWith("Z") || candidate.endsWith("z"))
+    candidate = candidate.slice(0, -1) + "+00:00";
+  candidate = candidate.replace(
+    new RegExp("[" + PY_WS_CLASS + "]+" +
+               "(UTC|GMT|PST|PDT|EST|EDT|CST|CDT|MST|MDT)$", "i"), "");
+  var parsed = parseIsoformat(candidate);
+  if (parsed === null) parsed = parseStrptimeFormats(candidate);
+  return parsed;
+}
+function parseTimeOnly(text) {
+  var WS = "[" + PY_WS_CLASS + "]+";
+  var HR = "(2[0-3]|[0-1]\\p{Nd}|\\p{Nd})";
+  var MS = "([0-5]\\p{Nd}|\\p{Nd})";
+  var I12 = "(1[0-2]|0[1-9]|[1-9])";
+  var AP = "(AM|PM)";
+  var specs = [
+    [HR+":"+MS+":"+MS,1,2,3,0,0],
+    [HR+":"+MS,1,2,0,0,0],
+    [I12+":"+MS+":"+MS+WS+AP,1,2,3,4,1],
+    [I12+":"+MS+WS+AP,1,2,0,3,1],
+    [I12+":"+MS+":"+MS+AP,1,2,3,4,1],
+    [I12+":"+MS+AP,1,2,0,3,1]
+  ];
+  for (var i = 0; i < specs.length; i++) {
+    var spec = specs[i];
+    var m = new RegExp("^" + spec[0] + "$", "iu").exec(text);
+    if (!m) continue;
+    var hh = ndNum(m[spec[1]]);
+    if (spec[5]) {
+      var ap = m[spec[4]].toUpperCase();
+      if (ap === "PM" && hh !== 12) hh += 12;
+      if (ap === "AM" && hh === 12) hh = 0;
+    }
+    return { hh: hh, mm: ndNum(m[spec[2]]),
+             ss: spec[3] ? ndNum(m[spec[3]]) : 0 };
+  }
+  return null;
+}
+function parseDateTime(dateText, timeText) {
+  dateText = pyStrip(dateText || "");
+  timeText = pyStrip(timeText || "");
+  if (!dateText) return [null, true];
+  var parsed = parseTimestamp(dateText);
+  if (parsed === null && timeText)
+    parsed = parseTimestamp(dateText + " " + timeText);
+  if (parsed === null) return [null, false];
+  if (timeText && parsed.hh === 0 && parsed.mm === 0 && parsed.ss === 0) {
+    var clock = parseTimeOnly(timeText);
+    if (clock) {
+      parsed = makeDateTime(parsed.y, parsed.m, parsed.d,
+                            clock.hh, clock.mm, clock.ss);
+    }
+  }
+  return [parsed, true];
+}
+function parseMoney(text) {
+  if (text === null || text === undefined) return [null, true];
+  var cleaned = pyStrip(text);
+  if (!cleaned) return [null, true];
+  var negative = false;
+  if (cleaned.startsWith("(") && cleaned.endsWith(")")) {
+    negative = true;
+    cleaned = pyStrip(cleaned.slice(1, -1));
+  }
+  if (cleaned.endsWith("-")) {
+    negative = true;
+    cleaned = pyStrip(cleaned.slice(0, -1));
+  }
+  cleaned = cleaned.replace(
+    new RegExp("^(USD|EUR|GBP|CAD|AUD|JPY|CHF|[$£€¥])[" +
+               PY_WS_CLASS + "]*", "i"), "");
+  cleaned = cleaned.replace(
+    new RegExp("[" + PY_WS_CLASS +
+               "]*(USD|EUR|GBP|CAD|AUD|JPY|CHF|[$£€¥])$", "i"), "");
+  cleaned = cleaned.split(" ").join("").split("\u00a0").join("");
+  if (/^[+-]?\d{1,3}(\.\d{3})+,\d+$/.test(cleaned))
+    cleaned = cleaned.split(".").join("").replace(",", ".");
+  else if (/^[+-]?\d+,\d{1,2}$/.test(cleaned))
+    cleaned = cleaned.replace(",", ".");
+  else
+    cleaned = cleaned.split(",").join("");
+  if (cleaned === "" || cleaned === "-" || cleaned === "+")
+    return [null, false];
+  var value = parseDecimalString(cleaned);
+  if (value === null) return [null, false];
+  if (value.special) return [null, false];
+  if (negative) value = decNegContext(decAbsContext(value));
+  return [value, true];
+}
+function labelOf(row) {
+  return normalizeLabel((row.type || "") + " " + (row.description || ""));
+}
+function isRefund(row) { return labelOf(row).indexOf("refund") >= 0; }
+function isChargeback(row) {
+  var label = labelOf(row);
+  return label.indexOf("chargeback") >= 0 ||
+         label.indexOf("dispute") >= 0 ||
+         normalizeLabel(row.status).indexOf("charged back") >= 0;
+}
+function isConversion(row) {
+  var label = labelOf(row);
+  return label.indexOf("currency conversion") >= 0 ||
+         label.indexOf("foreign exchange") >= 0 ||
+         label.indexOf("exchange rate") >= 0;
+}
+function isTransfer(row) {
+  var label = labelOf(row);
+  return label.indexOf("withdrawal") >= 0 ||
+         label.indexOf("bank transfer") >= 0 ||
+         label.indexOf("transfer to bank") >= 0 ||
+         label.indexOf("general transfer") >= 0;
+}
+function isSale(row) {
+  if (row.gross === null || decCmp(row.gross, DEC_ZERO) <= 0) return false;
+  if (isRefund(row) || isConversion(row) || isTransfer(row) ||
+      isChargeback(row)) return false;
+  var label = labelOf(row);
+  if (label.indexOf("payment sent") >= 0 ||
+      label.indexOf("sent payment") >= 0) return false;
+  return true;
+}
+function isCompleted(row) {
+  return ["", "completed", "cleared", "confirmed", "settled",
+          "refunded", "partially refunded"]
+    .indexOf(normalizeLabel(row.status)) >= 0;
+}
+function counterparty(row) {
+  return pyStrip(row.name || row.from_email || row.to_email || "");
+}
+function feeCost(row) {
+  if (row.fee === null) return null;
+  if (row.gross !== null && decCmp(row.gross, DEC_ZERO) < 0)
+    return decNegContext(row.fee);
+  return decAbsContext(row.fee);
+}
+function expectedNet(row) {
+  if (row.gross === null || row.fee === null) return null;
+  if (decCmp(row.gross, DEC_ZERO) < 0) return decAdd(row.gross, row.fee);
+  return decSub(row.gross, decAbsContext(row.fee));
+}
+function detectDelimiter(headerLine) {
+  var best = ",", bestCount = -1;
+  [",", "\t", ";", "|"].forEach(function (delim) {
+    var count = headerLine.split(delim).length - 1;
+    if (count > bestCount) { best = delim; bestCount = count; }
+  });
+  return bestCount === 0 ? "," : best;
+}
+function Finding(subject, code, severity, message, line) {
+  return { subject: subject, code: code, severity: severity,
+           message: message, line: line === undefined ? null : line };
+}
+function parseActivityText(text) {
+  var stripped = String(text).replace(/^\ufeff+/, "");
+  var firstLine = firstSplitLine(stripped);
+  var delimiter = detectDelimiter(firstLine);
+  var pos = 0;
+  var headerRec = parseNextRecord(stripped, pos, delimiter);
+  if (headerRec === null)
+    throw FatalError("<text> is empty, no header row found");
+  var header = headerRec.cells;
+  pos = headerRec.nextPos;
+  var normalized = header.map(normalizeHeader);
+  var columns = {};
+  Object.keys(FIELD_HEADERS).forEach(function (field) {
+    var spellings = FIELD_HEADERS[field];
+    for (var i = 0; i < spellings.length; i++) {
+      var idx = normalized.indexOf(spellings[i]);
+      if (idx >= 0) { columns[field] = idx; break; }
+    }
+  });
+  if (!("gross" in columns) ||
+      !("net" in columns || "transaction_id" in columns ||
+        "date" in columns || "type" in columns)) {
+    throw FatalError(
+      "<text> has no gross column with a net, transaction id, " +
+      "date, or type column (header is: " +
+      header.map(function (n) { return pyStrip(n); }).join(", ") + ")");
+  }
+  function cell(row, field) {
+    var idx = columns[field];
+    if (idx === undefined) return "";
+    return pyStrip(row[idx]);
+  }
+  var rows = [], findings = [], lineNumber = 1;
+  while (true) {
+    var rec = parseNextRecord(stripped, pos, delimiter);
+    if (rec === null) break;
+    pos = rec.nextPos;
+    lineNumber++;
+    var row = rec.cells;
+    if (!row.length ||
+        row.every(function (v) { return pyStrip(v) === ""; })) continue;
+    if (row.length !== header.length) {
+      findings.push(Finding("row " + lineNumber, "malformed-row",
+        "error",
+        "row has " + row.length + " cells but the header has " +
+        header.length + ", so the columns have shifted and the " +
+        "row was skipped", lineNumber));
+      continue;
+    }
+    var dt = parseDateTime(cell(row, "date"), cell(row, "time"));
+    var gross = parseMoney(cell(row, "gross"));
+    var fee = parseMoney(cell(row, "fee"));
+    var net = parseMoney(cell(row, "net"));
+    var balance = parseMoney(cell(row, "balance"));
+    var impactRaw = cell(row, "balance_impact");
+    var impactKind = "", impactAmount = null, impactValid = true;
+    if (impactRaw) {
+      var lowered = pyStrip(impactRaw).toLowerCase();
+      if (["credit", "debit", "memo"].indexOf(lowered) >= 0)
+        impactKind = lowered;
+      else {
+        var ia = parseMoney(impactRaw);
+        impactAmount = ia[0]; impactValid = ia[1];
+      }
+    }
+    rows.push({
+      line: lineNumber,
+      date_raw: cell(row, "date"), time_raw: cell(row, "time"),
+      time_zone: cell(row, "time_zone"),
+      when: dt[0], date_ok: dt[1],
+      name: cell(row, "name"), type: cell(row, "type"),
+      description: cell(row, "description"),
+      status: cell(row, "status"),
+      currency: cell(row, "currency").toUpperCase(),
+      gross: gross[0], gross_valid: gross[1],
+      gross_raw: cell(row, "gross"),
+      fee: fee[0], fee_valid: fee[1], fee_raw: cell(row, "fee"),
+      net: net[0], net_valid: net[1], net_raw: cell(row, "net"),
+      from_email: cell(row, "from_email"),
+      to_email: cell(row, "to_email"),
+      transaction_id: cell(row, "transaction_id"),
+      reference_id: cell(row, "reference_id"),
+      invoice: cell(row, "invoice"),
+      balance: balance[0], balance_valid: balance[1],
+      balance_raw: cell(row, "balance"),
+      balance_impact_raw: impactRaw,
+      balance_impact_kind: impactKind,
+      balance_impact_amount: impactAmount,
+      balance_impact_valid: impactValid,
+      has_date_column: "date" in columns,
+      has_status_column: "status" in columns,
+      has_type_column: "type" in columns,
+      has_currency_column: "currency" in columns,
+      has_fee_column: "fee" in columns,
+      has_net_column: "net" in columns,
+      has_id_column: "transaction_id" in columns,
+      has_invoice_column: "invoice" in columns,
+      has_balance_column: "balance" in columns,
+      has_impact_column: "balance_impact" in columns,
+      has_counterparty_column: ("name" in columns ||
+        "from_email" in columns || "to_email" in columns)
+    });
+  }
+  return { rows: rows, findings: findings };
+}
+function subjectOf(row) {
+  if (row.transaction_id) return row.transaction_id;
+  if (counterparty(row)) return counterparty(row);
+  return "row " + row.line;
+}
+function counterOf(values) {
+  var counter = new Map();
+  values.forEach(function (value) {
+    counter.set(value, (counter.get(value) || 0) + 1);
+  });
+  return counter;
+}
+function mostCommon(counter) {
+  return Array.from(counter.entries())
+    .map(function (entry, idx) { return [entry[0], entry[1], idx]; })
+    .sort(function (a, b) { return b[1] - a[1] || a[2] - b[2]; })
+    .map(function (entry) { return [entry[0], entry[1]]; });
+}
+function counterDict(counter) {
+  var out = new Map();
+  mostCommon(counter).forEach(function (entry) {
+    out.set(entry[0], entry[1]);
+  });
+  return out;
+}
+function sortedKeys(map) {
+  return Array.from(map.keys()).sort(cmpPyStr);
+}
+function groupBy(rows, keyFn) {
+  var map = new Map();
+  rows.forEach(function (row) {
+    var key = keyFn(row);
+    if (key === null || key === undefined) return;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(row);
+  });
+  return map;
+}
+var decKeyCounter = 0;
+function decKey(d) {
+  if (d === null) return "none";
+  if (d.special === "nan" || d.special === "snan")
+    return "nan#" + (++decKeyCounter);
+  if (d.special === "inf") return d.neg ? "-inf" : "inf";
+  if (d.coef === 0n) return "0";
+  var digits = d.coef.toString();
+  var trimmed = digits.replace(/0+$/, "");
+  var exp = d.exp + (digits.length - trimmed.length);
+  return (d.neg ? "-" : "") + trimmed + "e" + exp;
+}
+function isZeroDec(d) { return d !== null && decEq(d, DEC_ZERO); }
+function audit(rows, asOf, opts) {
+  var findings = [];
+  var tolerance = opts.tolerance;
+  function add(subject, code, severity, message, line) {
+    findings.push(Finding(subject, code, severity, message, line));
+  }
+  var byId = new Map();
+  rows.forEach(function (row) {
+    if (row.transaction_id && !byId.has(row.transaction_id))
+      byId.set(row.transaction_id, row);
+  });
+  rows.forEach(function (row) {
+    var subject = subjectOf(row), line = row.line;
+    ["gross", "fee", "net", "balance"].forEach(function (field) {
+      if (!row[field + "_valid"]) {
+        add(subject, "invalid-amount", "error",
+          field + " " + pyRepr(row[field + "_raw"]) +
+          " is not a readable amount, so the row is left out " +
+          "of that total", line);
+      }
+    });
+    if (!row.balance_impact_valid) {
+      add(subject, "invalid-amount", "error",
+        "balance impact " + pyRepr(row.balance_impact_raw) +
+        " is not a readable amount or Credit, Debit, or Memo", line);
+    }
+    if (row.gross_valid && row.gross === null) {
+      add(subject, "missing-amount", "error",
+        "row (" + (row.type || "no type") +
+        ") has no gross amount, so it cannot be reconciled", line);
+    }
+    if (row.has_net_column && row.net_valid && row.net === null) {
+      add(subject, "missing-amount", "error",
+        "row (" + (row.type || "no type") + ", gross " +
+        moneyText(row.gross) + ") has no net amount", line);
+    }
+    if (row.has_fee_column && row.fee_valid && row.fee === null &&
+        isSale(row)) {
+      add(subject, "missing-fee", "warning",
+        "sale of " + moneyText(row.gross) +
+        " has no fee recorded, so the net cannot be checked " +
+        "against the gross", line);
+    }
+    var expected = expectedNet(row);
+    if (expected !== null && row.net !== null) {
+      var difference = decSub(row.net, expected);
+      if (decCmp(decAbsContext(difference), tolerance) > 0) {
+        add(subject, "net-mismatch", "error",
+          "gross " + moneyText(row.gross) + " with fee " +
+          moneyText(row.fee) + " implies net " +
+          moneyText(expected) + " but the row says net " +
+          moneyText(row.net) + ", a difference of " +
+          moneyText(difference), line);
+      }
+    }
+    if (row.has_id_column && !row.transaction_id) {
+      var moneyRow = row.gross !== null && !isZeroDec(row.gross);
+      add(subject, "missing-transaction-id",
+        moneyRow ? "error" : "warning",
+        "row (" + (row.type || "no type") + ", gross " +
+        moneyText(row.gross) + ") has no transaction id, so " +
+        "it cannot be matched to anything", line);
+    }
+    if (row.reference_id && row.transaction_id &&
+        row.reference_id === row.transaction_id) {
+      add(subject, "self-reference", "error",
+        "reference transaction id equals its own transaction id", line);
+    }
+    if (row.has_date_column) {
+      if (!row.date_raw) {
+        add(subject, "missing-date", "error",
+          "row (" + (row.type || "no type") + ", gross " +
+          moneyText(row.gross) + ") has no date, so it cannot " +
+          "be placed in a period", line);
+      } else if (!row.date_ok) {
+        add(subject, "invalid-date", "error",
+          "date " + pyRepr(row.date_raw) +
+          " is not a readable date", line);
+      }
+    }
+    if (row.when !== null && row.when.days > asOf.days) {
+      add(subject, "future-date", "error",
+        "date " + fmtDate(row.when) + " is after the audit date " +
+        fmtDate(asOf), line);
+    }
+    if (row.has_currency_column) {
+      if (!row.currency) {
+        add(subject, "missing-currency", "warning",
+          "row (" + (row.type || "no type") + ", gross " +
+          moneyText(row.gross) + ") has no currency", line);
+      } else if (!/^[A-Z]{3}$/.test(row.currency)) {
+        add(subject, "invalid-currency", "warning",
+          "currency " + pyRepr(row.currency) +
+          " is not a three letter code", line);
+      }
+    }
+    if (row.has_status_column && !row.status &&
+        row.gross !== null && !isZeroDec(row.gross)) {
+      add(subject, "missing-status", "warning",
+        "row (" + (row.type || "no type") + ", gross " +
+        moneyText(row.gross) + ") has no status", line);
+    }
+    if (row.has_type_column && !row.type &&
+        row.gross !== null && !isZeroDec(row.gross)) {
+      add(subject, "missing-type", "warning",
+        "row with gross " + moneyText(row.gross) +
+        " has no type", line);
+    }
+    var status = normalizeLabel(row.status);
+    if (status && KNOWN_STATUSES.indexOf(status) < 0) {
+      add(subject, "unknown-status", "warning",
+        "status " + pyRepr(row.status) +
+        " is not one PayPal normally writes, so the row may " +
+        "be misclassified", line);
+    }
+    if (UNRESOLVED_STATUSES.indexOf(status) >= 0) {
+      var age = "";
+      if (row.when !== null) {
+        var days = asOf.days - row.when.days;
+        if (days > opts.stale_days) {
+          age = ", " + days + " days old at the audit date, " +
+                "past the " + opts.stale_days + " day stale limit";
+        } else if (days >= 0) {
+          age = ", " + days + " days old at the audit date";
+        }
+      }
+      add(subject, "unresolved-status", "warning",
+        "status is " + row.status + " on gross " +
+        moneyText(row.gross) + age + "; held or pending money " +
+        "that never resolves is easy to lose track of", line);
+    }
+    if (status === "reversed") {
+      add(subject, "reversed-transaction", "warning",
+        "transaction was reversed (gross " +
+        moneyText(row.gross) + ", net " + moneyText(row.net) +
+        "); check the original sale was not also refunded", line);
+    }
+    if (DEAD_STATUSES.indexOf(status) >= 0 && row.net !== null &&
+        decCmp(decAbsContext(row.net), tolerance) > 0) {
+      add(subject, "status-contradiction", "error",
+        "status is " + row.status + " but the row carries net " +
+        moneyText(row.net) + ", so money moved on a dead " +
+        "transaction", line);
+    }
+    if (status === "completed" && isZeroDec(row.gross) &&
+        row.fee !== null && !isZeroDec(row.fee)) {
+      add(subject, "status-contradiction", "error",
+        "completed row has zero gross but a fee of " +
+        moneyText(row.fee) + ", so the fee has nothing to " +
+        "attach to", line);
+    } else if (status === "completed" && isZeroDec(row.net) &&
+        row.gross !== null && !isZeroDec(row.gross) &&
+        row.fee !== null && !isZeroDec(row.fee)) {
+      add(subject, "zero-net-completed", "warning",
+        "completed row grosses " + moneyText(row.gross) +
+        " and nets zero after a fee of " + moneyText(row.fee) +
+        "; check the fee really ate the whole payment", line);
+    }
+    if (isZeroDec(row.gross) && isZeroDec(row.net) &&
+        (row.fee === null || isZeroDec(row.fee)) &&
+        row.balance_impact_kind !== "memo") {
+      add(subject, "zero-amount-row", "warning",
+        "row (" + (row.type || "no type") +
+        ") carries no money at all", line);
+    }
+    if ((isSale(row) || isRefund(row) || isChargeback(row)) &&
+        row.has_counterparty_column && !counterparty(row)) {
+      add(subject, "missing-counterparty", "warning",
+        (row.type || "payment") + " row of " +
+        moneyText(row.gross) + " names no counterparty", line);
+    }
+    var cost = feeCost(row);
+    if (isSale(row) && cost !== null &&
+        decCmp(cost, decAdd(row.gross, tolerance)) > 0) {
+      add(subject, "fee-exceeds-gross", "error",
+        "fee of " + moneyText(cost) + " is more than the gross " +
+        moneyText(row.gross) + ", so the sale nets negative", line);
+    }
+    var kind = row.balance_impact_kind;
+    if (kind === "credit" && row.net !== null &&
+        decCmp(row.net, decNegContext(tolerance)) < 0) {
+      add(subject, "balance-impact-mismatch", "warning",
+        "balance impact says Credit but net is " +
+        moneyText(row.net), line);
+    } else if (kind === "debit" && row.net !== null &&
+        decCmp(row.net, tolerance) > 0) {
+      add(subject, "balance-impact-mismatch", "warning",
+        "balance impact says Debit but net is " +
+        moneyText(row.net), line);
+    } else if (kind === "memo" && status === "completed" &&
+        row.net !== null && !isZeroDec(row.net)) {
+      add(subject, "balance-impact-mismatch", "warning",
+        "balance impact says Memo but the row is completed " +
+        "with net " + moneyText(row.net) + ", so the balance " +
+        "should have moved", line);
+    }
+    var impactAmount = row.balance_impact_amount;
+    if (impactAmount !== null && row.net !== null &&
+        decCmp(decAbsContext(decSub(impactAmount, row.net)),
+               tolerance) > 0) {
+      add(subject, "balance-impact-mismatch", "error",
+        "balance impact amount " + moneyText(impactAmount) +
+        " does not equal net " + moneyText(row.net), line);
+    }
+    if (row.balance !== null &&
+        decCmp(row.balance, DEC_ZERO) < 0) {
+      add(subject, "negative-balance", "error",
+        "running balance is " + moneyText(row.balance) +
+        " after this row, so the account is under water", line);
+    }
+    if (isTransfer(row) && row.gross !== null) {
+      var amount = decAbsContext(row.gross);
+      if (decCmp(amount, opts.large_transfer) >= 0 &&
+          decIsMultipleOf100(amount) &&
+          decCmp(amount, DEC_ZERO) > 0) {
+        add(subject, "large-round-transfer", "warning",
+          (row.type || "transfer") + " of " +
+          moneyText(row.gross) + " is large and exactly round, " +
+          "the shape of an unlabelled owner draw; label it " +
+          "before the bookkeeper asks", line);
+      }
+    }
+  });
+  var idGroups = groupBy(rows, function (row) {
+    return row.transaction_id || null;
+  });
+  sortedKeys(idGroups).forEach(function (txnId) {
+    var group = idGroups.get(txnId);
+    if (group.length < 2) return;
+    var currencies = new Set(group.map(function (r) { return r.currency; }));
+    if (group.every(isConversion) && currencies.size === group.length)
+      return;
+    group.slice(1).forEach(function (extra) {
+      add(txnId, "duplicate-transaction-id", "error",
+        "transaction id already appears on row " + group[0].line +
+        "; the same transaction recorded twice double counts " +
+        "its money", extra.line);
+    });
+  });
+  var seenRows = new Map();
+  rows.forEach(function (row) {
+    if (!row.transaction_id) return;
+    if (row.gross === null) return;
+    var key = [row.date_raw, row.time_raw,
+      normalizeLabel(counterparty(row)), normalizeLabel(row.type),
+      normalizeLabel(row.status), row.currency,
+      decKey(row.gross), decKey(row.fee), decKey(row.net),
+      row.invoice, row.reference_id].join("\u0000");
+    var first = seenRows.get(key);
+    if (first !== undefined &&
+        first.transaction_id !== row.transaction_id) {
+      add(row.transaction_id, "duplicate-row", "error",
+        "row is an exact copy of row " + first.line +
+        " (same date, counterparty, type, amounts, and " +
+        "invoice) under a different transaction id", row.line);
+    } else if (first === undefined) {
+      seenRows.set(key, row);
+    }
+  });
+  var refundGroups = new Map();
+  rows.forEach(function (row) {
+    if (isRefund(row)) {
+      if (!row.reference_id) {
+        add(subjectOf(row), "refund-missing-reference", "warning",
+          "refund of " + moneyText(row.gross) +
+          " carries no reference transaction id, so it cannot " +
+          "be tied to the original sale", row.line);
+      } else if (!byId.has(row.reference_id)) {
+        add(subjectOf(row), "refund-no-original", "warning",
+          "refund of " + moneyText(row.gross) + " references " +
+          row.reference_id + ", which is not in this file; " +
+          "the sale may sit in an earlier download, but check " +
+          "it was not refunded twice", row.line);
+      } else {
+        if (!refundGroups.has(row.reference_id))
+          refundGroups.set(row.reference_id, []);
+        refundGroups.get(row.reference_id).push(row);
+      }
+    } else if ((normalizeLabel(row.status) === "reversed" ||
+                isChargeback(row)) && row.reference_id &&
+               !byId.has(row.reference_id)) {
+      var code = isChargeback(row) ? "chargeback-no-original"
+                                   : "reversal-no-original";
+      add(subjectOf(row), code, "warning",
+        (row.type || row.status) + " of " +
+        moneyText(row.gross) + " references " +
+        row.reference_id + ", which is not in this file", row.line);
+    }
+  });
+  sortedKeys(refundGroups).forEach(function (referenceId) {
+    var original = byId.get(referenceId);
+    if (original.gross === null) return;
+    var refunded = decSum(refundGroups.get(referenceId)
+      .filter(function (i) { return i.gross !== null; })
+      .map(function (i) { return decAbsContext(i.gross); }));
+    if (decCmp(refunded,
+               decAdd(decAbsContext(original.gross), tolerance)) > 0) {
+      add(referenceId, "refund-exceeds-original", "error",
+        "refunds against this sale total " + moneyText(refunded) +
+        ", more than the original gross " +
+        moneyText(original.gross),
+        refundGroups.get(referenceId)[0].line);
+    }
+  });
+  rows.forEach(function (row) {
+    if (!isSale(row) || !isCompleted(row)) return;
+    var cost = feeCost(row);
+    if (cost === null || decCmp(cost, DEC_ZERO) <= 0) return;
+    if (decCmp(cost, decAdd(row.gross, tolerance)) > 0) return;
+    var expectedFee = decAdd(decMul(row.gross, opts.fee_rate),
+                             opts.fee_fixed);
+    var half = decDivInt(expectedFee, 2);
+    var allowance = decCmp(half, parseDecimalString("1.00")) > 0
+      ? half : parseDecimalString("1.00");
+    if (decCmp(cost, decAdd(expectedFee, allowance)) > 0 &&
+        decCmp(cost, decAdd(expectedFee, tolerance)) > 0) {
+      add(subjectOf(row), "fee-rate-outlier", "warning",
+        "fee of " + moneyText(cost) + " on gross " +
+        moneyText(row.gross) + " is well over the expected " +
+        moneyText(expectedFee) + " (" +
+        formatFixedPy(decToFloat(decMul100(opts.fee_rate)), 2) +
+        "% plus " + moneyText(opts.fee_fixed) +
+        "); check for a cross border or currency conversion " +
+        "surcharge, or the wrong fee schedule", row.line);
+    }
+  });
+  var legGroups = new Map();
+  rows.forEach(function (row) {
+    if (!isConversion(row) || row.gross === null || !row.currency)
+      return;
+    var key = row.reference_id || row.transaction_id;
+    if (key) {
+      if (!legGroups.has(key)) legGroups.set(key, []);
+      legGroups.get(key).push(row);
+    }
+  });
+  var conversions = [];
+  sortedKeys(legGroups).forEach(function (key) {
+    var legs = legGroups.get(key);
+    var currencies = Array.from(new Set(
+      legs.map(function (l) { return l.currency; }))).sort(cmpPyStr);
+    if (legs.length !== 2 || currencies.length !== 2) return;
+    var byCurrency = {};
+    legs.forEach(function (l) { byCurrency[l.currency] = l; });
+    var base = byCurrency[currencies[0]];
+    var quote = byCurrency[currencies[1]];
+    if (isZeroDec(base.gross)) return;
+    var when = base.when || quote.when;
+    if (when === null) return;
+    var rate = decDiv(decAbsContext(quote.gross),
+                      decAbsContext(base.gross));
+    conversions.push({ key: key, pair: currencies, when: when,
+                       rate: rate, row: quote });
+  });
+  var rateGroups = new Map();
+  conversions.forEach(function (c) {
+    var k = c.when.days + "\u0000" + c.pair[0] + "\u0000" + c.pair[1];
+    if (!rateGroups.has(k)) rateGroups.set(k, []);
+    rateGroups.get(k).push(c);
+  });
+  Array.from(rateGroups.values()).sort(function (a, b) {
+    var x = a[0], y = b[0];
+    return x.when.days - y.when.days ||
+      cmpPyStr(x.pair[0], y.pair[0]) || cmpPyStr(x.pair[1], y.pair[1]);
+  }).forEach(function (group) {
+    if (group.length < 3) return;
+    var rates = group.map(function (i) { return i.rate; })
+      .sort(decCmp);
+    var middle = Math.floor(rates.length / 2);
+    var median = rates.length % 2
+      ? rates[middle]
+      : decDivInt(decAdd(rates[middle - 1], rates[middle]), 2);
+    if (decCmp(median, DEC_ZERO) <= 0) return;
+    group.forEach(function (item) {
+      var deviation = decDiv(
+        decAbsContext(decSub(item.rate, median)), median);
+      if (decCmp(deviation, opts.fx_tolerance) > 0) {
+        add(subjectOf(item.row), "fx-rate-outlier", "warning",
+          "conversion " + item.key + " implies a " +
+          item.pair[1] + "/" + item.pair[0] + " rate of " +
+          decQuantize4(item.rate) + " on " + fmtDate(item.when) +
+          ", " + formatFixedPy(
+            decToFloat(decMul100(deviation)), 1) +
+          "% away from the day median " + decQuantize4(median) +
+          " across " + group.length +
+          " conversions; check which leg was mistyped",
+          item.row.line);
+      }
+    });
+  });
+  var currencyCounts = counterOf(rows.filter(function (r) {
+    return r.currency;
+  }).map(function (r) { return r.currency; }));
+  if (currencyCounts.size) {
+    var dominant = mostCommon(currencyCounts)[0][0];
+    var dated = rows.filter(function (r) { return r.when !== null; });
+    var ordered = rows.slice();
+    function dtCmp(a, b) {
+      return a.days - b.days || a.hh - b.hh || a.mm - b.mm ||
+             a.ss - b.ss;
+    }
+    if (dated.length >= 2 &&
+        dtCmp(dated[0].when, dated[dated.length - 1].when) > 0)
+      ordered = rows.slice().reverse();
+    var previous = null;
+    ordered.forEach(function (row) {
+      if (row.currency !== dominant || row.balance === null ||
+          row.net === null || !isCompleted(row) ||
+          row.balance_impact_kind === "memo") return;
+      if (previous !== null) {
+        var moved = decSub(row.balance, previous.balance);
+        if (decCmp(decAbsContext(decSub(moved, row.net)),
+                   tolerance) > 0) {
+          add(subjectOf(row), "balance-mismatch", "error",
+            "balance moved from " + moneyText(previous.balance) +
+            " to " + moneyText(row.balance) + ", a change of " +
+            moneyText(moved) + ", but this row nets " +
+            moneyText(row.net) + "; a row is missing, " +
+            "duplicated, or out of order", row.line);
+        }
+      }
+      previous = row;
+    });
+  }
+  var sales = rows.filter(function (row) {
+    return isSale(row) && isCompleted(row) && row.has_invoice_column;
+  });
+  if (sales.length >= 3) {
+    var withInvoice = sales.filter(function (r) { return r.invoice; });
+    if (withInvoice.length >= 2 &&
+        withInvoice.length * 2 >= sales.length) {
+      sales.forEach(function (row) {
+        if (!row.invoice) {
+          add(subjectOf(row), "missing-invoice-number", "warning",
+            "sale of " + moneyText(row.gross) + " to " +
+            (counterparty(row) || "an unnamed buyer") +
+            " has no invoice number, while " +
+            withInvoice.length + " of " + sales.length +
+            " sales in this file carry one", row.line);
+        }
+      });
+    }
+  }
+  var invoiceGroups = groupBy(sales, function (row) {
+    return row.invoice || null;
+  });
+  sortedKeys(invoiceGroups).forEach(function (invoice) {
+    var group = invoiceGroups.get(invoice);
+    var ids = new Set(group.map(function (i) {
+      return i.transaction_id;
+    }).filter(function (x) { return x; }));
+    if (group.length > 1 && ids.size > 1) {
+      add(invoice, "duplicate-invoice-number", "warning",
+        "invoice number appears on " + group.length + " sales (" +
+        Array.from(ids).sort(cmpPyStr).join(", ") +
+        "); check the buyer was not charged twice",
+        group[1].line);
+    }
+  });
+  var chargebackGroups = new Map();
+  rows.forEach(function (row) {
+    if (isChargeback(row) && counterparty(row)) {
+      var key = normalizeLabel(counterparty(row));
+      if (!chargebackGroups.has(key)) chargebackGroups.set(key, []);
+      chargebackGroups.get(key).push(row);
+    }
+  });
+  sortedKeys(chargebackGroups).forEach(function (key) {
+    var group = chargebackGroups.get(key);
+    if (group.length >= 2) {
+      var total = decSum(group.filter(function (i) {
+        return i.gross !== null;
+      }).map(function (i) { return decAbsContext(i.gross); }));
+      add(counterparty(group[0]),
+        "repeat-chargeback-counterparty", "warning",
+        group.length + " chargebacks or disputes from this " +
+        "counterparty totalling " + moneyText(total) +
+        "; one is bad luck, a run is a pattern worth blocking " +
+        "or evidencing", group[0].line);
+    }
+  });
+  return findings;
+}
+function riskLevel(score) {
+  if (score >= 20) return "HIGH";
+  if (score >= 6) return "MEDIUM";
+  return "LOW";
+}
+function summarize(rows, findings) {
+  var errors = findings.filter(function (f) {
+    return f.severity === "error";
+  });
+  var warnings = findings.filter(function (f) {
+    return f.severity === "warning";
+  });
+  var byLine = new Map();
+  findings.forEach(function (item) {
+    if (item.line === null) return;
+    if (!byLine.has(item.line)) byLine.set(item.line, [0, 0]);
+    if (item.severity === "error") byLine.get(item.line)[0]++;
+    else byLine.get(item.line)[1]++;
+  });
+  var grossIn = DEC_ZERO, grossTotal = DEC_ZERO, fees = DEC_ZERO,
+      refunds = DEC_ZERO, chargebacks = DEC_ZERO, netTotal = DEC_ZERO;
+  rows.forEach(function (row) {
+    if (row.gross !== null) {
+      grossTotal = decAdd(grossTotal, row.gross);
+      if (decCmp(row.gross, DEC_ZERO) > 0 && isSale(row))
+        grossIn = decAdd(grossIn, row.gross);
+    }
+    var cost = feeCost(row);
+    if (cost !== null) fees = decAdd(fees, cost);
+    if (isRefund(row) && row.gross !== null)
+      refunds = decAdd(refunds, decAbsContext(row.gross));
+    if (isChargeback(row) && row.gross !== null)
+      chargebacks = decAdd(chargebacks, decAbsContext(row.gross));
+    if (row.net !== null) netTotal = decAdd(netTotal, row.net);
+  });
+  var currencyRows = groupBy(rows, function (row) {
+    return row.currency || null;
+  });
+  var perCurrency = Array.from(currencyRows.keys()).sort(
+    function (a, b) {
+      return currencyRows.get(b).length - currencyRows.get(a).length ||
+             cmpPyStr(a, b);
+    }).map(function (currency) {
+    var group = currencyRows.get(currency);
+    return {
+      currency: currency, rows: group.length,
+      gross: moneyText(decSum(group.filter(function (i) {
+        return i.gross !== null;
+      }).map(function (i) { return i.gross; }))),
+      fees: moneyText(decSum(group.map(feeCost).filter(
+        function (c) { return c !== null; }))),
+      net: moneyText(decSum(group.filter(function (i) {
+        return i.net !== null;
+      }).map(function (i) { return i.net; })))
+    };
+  });
+  var monthlyGroups = new Map();
+  rows.forEach(function (row) {
+    if (row.when === null) return;
+    var month = row.when.y + "-" + pad2(row.when.m);
+    // Python strftime %Y-%m does not zero pad years under 1000.
+    var k = month + "\u0000" + (row.currency || "(none)");
+    if (!monthlyGroups.has(k))
+      monthlyGroups.set(k, { month: month,
+        currency: row.currency || "(none)", group: [] });
+    monthlyGroups.get(k).group.push(row);
+  });
+  var monthly = Array.from(monthlyGroups.values()).sort(
+    function (a, b) {
+      return cmpPyStr(a.month, b.month) ||
+             cmpPyStr(a.currency, b.currency);
+    }).map(function (entry) {
+    var group = entry.group;
+    var monthGross = decSum(group.filter(function (i) {
+      return i.gross !== null && decCmp(i.gross, DEC_ZERO) > 0 &&
+             isSale(i);
+    }).map(function (i) { return i.gross; }));
+    var monthFees = decSum(group.map(feeCost).filter(
+      function (c) { return c !== null; }));
+    var monthRefunds = decSum(group.filter(function (i) {
+      return isRefund(i) && i.gross !== null;
+    }).map(function (i) { return decAbsContext(i.gross); }));
+    var monthNet = decSum(group.filter(function (i) {
+      return i.net !== null;
+    }).map(function (i) { return i.net; }));
+    return {
+      month: entry.month, currency: entry.currency,
+      rows: group.length,
+      gross: moneyText(monthGross), fees: moneyText(monthFees),
+      refunds: moneyText(monthRefunds), net: moneyText(monthNet),
+      fee_share_percent: decCmp(monthGross, DEC_ZERO) > 0
+        ? new PyFloat(pyRound1(decToFloat(
+            decMul100(decDiv(monthFees, monthGross)))))
+        : null
+    };
+  });
+  var parties = new Map();
+  rows.forEach(function (row) {
+    var name = counterparty(row) || "(no counterparty)";
+    if (!parties.has(name)) parties.set(name, {
+      counterparty: name, rows: 0, gross: DEC_ZERO, net: DEC_ZERO,
+      errors: 0, warnings: 0 });
+    var entry = parties.get(name);
+    entry.rows++;
+    if (row.gross !== null) entry.gross = decAdd(entry.gross, row.gross);
+    if (row.net !== null) entry.net = decAdd(entry.net, row.net);
+    var counts = byLine.get(row.line) || [0, 0];
+    entry.errors += counts[0];
+    entry.warnings += counts[1];
+  });
+  var perCounterparty = Array.from(parties.values()).map(
+    function (entry) {
+      var score = 10 * entry.errors + 3 * entry.warnings;
+      return {
+        counterparty: entry.counterparty, rows: entry.rows,
+        gross: moneyText(entry.gross), net: moneyText(entry.net),
+        errors: entry.errors, warnings: entry.warnings,
+        score: score, risk: riskLevel(score)
+      };
+    }).sort(function (a, b) {
+      return b.score - a.score ||
+             cmpPyStr(a.counterparty, b.counterparty);
+    });
+  var dated = rows.filter(function (r) { return r.when !== null; })
+    .map(function (r) { return r.when; });
+  var minDt = null, maxDt = null;
+  dated.forEach(function (dt) {
+    if (minDt === null || dtKey(dt).join() < dtKey(minDt).join() ||
+        (dt.days === minDt.days &&
+         (dt.hh * 3600 + dt.mm * 60 + dt.ss) <
+         (minDt.hh * 3600 + minDt.mm * 60 + minDt.ss) &&
+         dt.days === minDt.days)) {
+      // replaced by explicit comparison below
+    }
+  });
+  var minDt = null, maxDt = null;
+  function dtLess(a, b) {
+    if (a.days !== b.days) return a.days < b.days;
+    return (a.hh * 3600 + a.mm * 60 + a.ss) <
+           (b.hh * 3600 + b.mm * 60 + b.ss);
+  }
+  dated.forEach(function (dt) {
+    if (minDt === null || dtLess(dt, minDt)) minDt = dt;
+    if (maxDt === null || dtLess(maxDt, dt)) maxDt = dt;
+  });
+  var denom = Math.max(rows.length, 1);
+  var health = Math.max(0,
+    100 - Math.floor((100 * errors.length +
+                      20 * warnings.length) / denom));
+  return {
+    rows: rows.length,
+    transactions: new Set(rows.map(function (r) {
+      return r.transaction_id;
+    }).filter(function (x) { return x; })).size,
+    counterparties: new Set(rows.map(counterparty).filter(
+      function (x) { return x; })).size,
+    currencies: currencyRows.size,
+    findings: findings.length,
+    errors: errors.length,
+    warnings: warnings.length,
+    health_score: health,
+    gross_in: moneyText(grossIn),
+    gross_total: moneyText(grossTotal),
+    fees: moneyText(fees),
+    refunds: moneyText(refunds),
+    chargebacks: moneyText(chargebacks),
+    net_total: moneyText(netTotal),
+    fee_share_percent: decCmp(grossIn, DEC_ZERO) > 0
+      ? new PyFloat(pyRound1(decToFloat(
+          decMul100(decDiv(fees, grossIn))))) : null,
+    refund_rate_percent: decCmp(grossIn, DEC_ZERO) > 0
+      ? new PyFloat(pyRound1(decToFloat(
+          decMul100(decDiv(refunds, grossIn))))) : null,
+    date_from: minDt ? fmtDate(minDt) : null,
+    date_to: maxDt ? fmtDate(maxDt) : null,
+    status_counts: counterDict(counterOf(rows.map(function (r) {
+      return normalizeLabel(r.status) || "(blank)";
+    }))),
+    type_counts: counterDict(counterOf(rows.map(function (r) {
+      return normalizeLabel(r.type) || "(blank)";
+    }))),
+    currency_counts: counterDict(counterOf(rows.filter(
+      function (r) { return r.currency; }).map(function (r) {
+        return r.currency;
+      }))),
+    per_currency: perCurrency,
+    monthly: monthly,
+    per_counterparty: perCounterparty,
+    findings_by_code: counterDict(counterOf(findings.map(
+      function (f) { return f.code; })))
+  };
+}
+function padRightCp(s, width) {
+  s = String(s);
+  var len = cpLen(s);
+  return len >= width ? s : s + " ".repeat(width - len);
+}
+function padLeftCp(s, width) {
+  s = String(s);
+  var len = cpLen(s);
+  return len >= width ? s : " ".repeat(width - len) + s;
+}
+function sliceCp(s, n) {
+  return Array.from(String(s)).slice(0, n).join("");
+}
+function renderText(summary, findings, opts, asOf) {
+  var out = [];
+  out.push("paypal-transaction-doctor " + VERSION);
+  out.push("Rows: " + summary.rows + "  Transactions: " +
+           summary.transactions + "  Counterparties: " +
+           summary.counterparties + "  Currencies: " +
+           summary.currencies);
+  out.push("Audit date: " + fmtDateTime(asOf) + "  Tolerance: " +
+           moneyText(opts.tolerance) + "  Expected fee: " +
+           formatFixedPy(decToFloat(decMul100(opts.fee_rate)), 2) +
+           "% plus " + moneyText(opts.fee_fixed));
+  out.push("Health score: " + summary.health_score + "/100");
+  out.push("Errors: " + summary.errors + "  Warnings: " +
+           summary.warnings);
+  out.push("Gross in: " + summary.gross_in + "  Fees: " +
+           summary.fees + "  Refunds: " + summary.refunds +
+           "  Net: " + summary.net_total);
+  if (summary.fee_share_percent !== null) {
+    out.push("Fee share: " +
+      formatFixedPy(summary.fee_share_percent.value, 1) +
+      "% of gross in  Refund rate: " +
+      formatFixedPy(summary.refund_rate_percent.value, 1) +
+      "% of gross in");
+  }
+  if (summary.date_from)
+    out.push("Dates: " + summary.date_from + " to " + summary.date_to);
+  if (summary.currency_counts.size) {
+    out.push("Currencies: " + Array.from(
+      summary.currency_counts.entries()).map(function (entry) {
+        return entry[0] + " x" + entry[1];
+      }).join(", "));
+  }
+  if (summary.currency_counts.size > 1) {
+    out.push("Note: headline totals add currencies as recorded; " +
+             "the per-currency table is the authoritative split.");
+  }
+  out.push("");
+  out.push("Statuses:");
+  summary.status_counts.forEach(function (count, name) {
+    out.push("  " + padRightCp(sliceCp(name, 24), 24) + " " + count);
+  });
+  out.push("Types:");
+  summary.type_counts.forEach(function (count, name) {
+    out.push("  " + padRightCp(sliceCp(name, 24), 24) + " " + count);
+  });
+  if (summary.per_currency.length) {
+    out.push("");
+    out.push("Per-currency totals:");
+    out.push(padRightCp("currency", 10) + " " +
+             padLeftCp("rows", 6) + " " + padLeftCp("gross", 12) +
+             " " + padLeftCp("fees", 12) + " " +
+             padLeftCp("net", 12));
+    summary.per_currency.forEach(function (entry) {
+      out.push(padRightCp(entry.currency, 10) + " " +
+               padLeftCp(entry.rows, 6) + " " +
+               padLeftCp(entry.gross, 12) + " " +
+               padLeftCp(entry.fees, 12) + " " +
+               padLeftCp(entry.net, 12));
+    });
+  }
+  if (summary.monthly.length) {
+    out.push("");
+    out.push("Monthly summary:");
+    out.push(padRightCp("month", 8) + " " +
+             padRightCp("currency", 10) + " " +
+             padLeftCp("rows", 6) + " " + padLeftCp("gross", 12) +
+             " " + padLeftCp("fees", 12) + " " +
+             padLeftCp("refunds", 12) + " " +
+             padLeftCp("net", 12) + " " + padLeftCp("fee %", 8));
+    summary.monthly.forEach(function (entry) {
+      var feeShare = entry.fee_share_percent !== null
+        ? formatFixedPy(entry.fee_share_percent.value, 1) : "-";
+      out.push(padRightCp(entry.month, 8) + " " +
+               padRightCp(entry.currency, 10) + " " +
+               padLeftCp(entry.rows, 6) + " " +
+               padLeftCp(entry.gross, 12) + " " +
+               padLeftCp(entry.fees, 12) + " " +
+               padLeftCp(entry.refunds, 12) + " " +
+               padLeftCp(entry.net, 12) + " " +
+               padLeftCp(feeShare, 8));
+    });
+  }
+  if (summary.per_counterparty.length) {
+    out.push("");
+    out.push("Per-counterparty health table (riskiest first):");
+    out.push(padRightCp("counterparty", 24) + " " +
+             padLeftCp("rows", 6) + " " + padLeftCp("gross", 12) +
+             " " + padLeftCp("net", 12) + " " +
+             padLeftCp("errors", 6) + " " +
+             padLeftCp("warnings", 8) + " " +
+             padLeftCp("score", 5) + " " + padRightCp("risk", 6));
+    summary.per_counterparty.slice(0, 10).forEach(function (entry) {
+      out.push(padRightCp(sliceCp(entry.counterparty, 24), 24) +
+               " " + padLeftCp(entry.rows, 6) + " " +
+               padLeftCp(entry.gross, 12) + " " +
+               padLeftCp(entry.net, 12) + " " +
+               padLeftCp(entry.errors, 6) + " " +
+               padLeftCp(entry.warnings, 8) + " " +
+               padLeftCp(entry.score, 5) + " " +
+               padRightCp(entry.risk, 6));
+    });
+  }
+  if (findings.length) {
+    out.push("");
+    out.push("Findings by code:");
+    summary.findings_by_code.forEach(function (count, code) {
+      out.push("  " + code + " x" + count);
+    });
+    out.push("");
+    out.push("Findings:");
+    var grouped = new Map();
+    findings.forEach(function (item) {
+      var key = item.severity + "\u0000" + item.code;
+      if (!grouped.has(key))
+        grouped.set(key, { severity: item.severity,
+                           code: item.code, group: [] });
+      grouped.get(key).group.push(item);
+    });
+    Array.from(grouped.values()).sort(function (a, b) {
+      var sevA = a.severity === "error" ? 0 : 1;
+      var sevB = b.severity === "error" ? 0 : 1;
+      return sevA - sevB || b.group.length - a.group.length ||
+             cmpPyStr(a.code, b.code);
+    }).forEach(function (entry) {
+      out.push("[" + entry.severity.toUpperCase() + "] " +
+               entry.code + " x" + entry.group.length);
+      var shown = opts.verbose ? entry.group
+        : entry.group.slice(0, opts.max_examples);
+      shown.forEach(function (item) {
+        out.push("  " + item.subject + ": " + item.message);
+      });
+      if (entry.group.length > shown.length) {
+        out.push("  ... and " +
+                 (entry.group.length - shown.length) +
+                 " more (use --verbose)");
+      }
+    });
+  } else {
+    out.push("");
+    out.push("No findings. This activity file is clean.");
+  }
+  return out.join("\n") + "\n";
+}
+function renderJson(summary, findings, asOf) {
+  return pyJson({
+    tool: "paypal-transaction-doctor",
+    version: VERSION,
+    as_of: fmtIso(asOf),
+    summary: summary,
+    findings: findings.map(function (item) {
+      return { subject: item.subject, code: item.code,
+               severity: item.severity, message: item.message,
+               line: item.line };
+    })
+  }, 0) + "\n";
+}
+function csvField(value) {
+  var s = String(value);
+  if (/[",\r\n]/.test(s))
+    return '"' + s.split('"').join('""') + '"';
+  return s;
+}
+function renderCsv(findings) {
+  var out = [["subject", "code", "severity", "message", "line"]
+             .join(",")];
+  findings.forEach(function (item) {
+    out.push([item.subject, item.code, item.severity,
+              item.message,
+              item.line === null ? "" : item.line]
+             .map(csvField).join(","));
+  });
+  return out.join("\n") + "\n";
+}
+function pickOption(options, names) {
+  for (var i = 0; i < names.length; i++) {
+    if (options[names[i]] !== undefined) return options[names[i]];
+  }
+  return undefined;
+}
+function isDefaultOption(value) {
+  return value === undefined || value === null || value === "";
+}
+function decimalOption(value, flag, defaultText) {
+  if (isDefaultOption(value)) return parseDecimalString(defaultText);
+  var parsed = parseDecimalString(String(value));
+  if (parsed === null || parsed.special) {
+    throw FatalError("argument " + flag + ": " +
+                     pyRepr(String(value)) + " is not a number");
+  }
+  return parsed;
+}
+function intOption(value, flag, defaultValue) {
+  if (isDefaultOption(value)) return BigInt(defaultValue);
+  var parsed = parsePyInt(String(value));
+  if (parsed === null) {
+    throw FatalError("argument " + flag +
+                     ": invalid int value: " +
+                     pyRepr(String(value)));
+  }
+  return parsed;
+}
+function buildRun(inputText, options) {
+  var format = pickOption(options, ["format"]);
+  if (isDefaultOption(format)) format = "text";
+  format = String(format);
+  if (["text", "json", "csv"].indexOf(format) < 0) {
+    throw FatalError("argument --format: invalid choice: " +
+      pyRepr(format) + " (choose from 'text', 'json', 'csv')");
+  }
+  var tolerance = decimalOption(
+    pickOption(options, ["tolerance"]), "--tolerance", "0.01");
+  var feeRate = decimalOption(
+    pickOption(options, ["feeRate", "fee_rate"]),
+    "--fee-rate", "0.0349");
+  var feeFixed = decimalOption(
+    pickOption(options, ["feeFixed", "fee_fixed"]),
+    "--fee-fixed", "0.49");
+  var fxTolerance = decimalOption(
+    pickOption(options, ["fxTolerance", "fx_tolerance"]),
+    "--fx-tolerance", "0.05");
+  var largeTransfer = decimalOption(
+    pickOption(options, ["largeTransfer", "large_transfer"]),
+    "--large-transfer", "1000");
+  var staleDays = intOption(
+    pickOption(options, ["staleDays", "stale_days"]),
+    "--stale-days", 21);
+  var failOn = pickOption(options, ["failOn", "fail_on"]);
+  if (!isDefaultOption(failOn) &&
+      ["error", "warning", "never"].indexOf(String(failOn)) < 0) {
+    throw FatalError("argument --fail-on: invalid choice: " +
+      pyRepr(String(failOn)) +
+      " (choose from 'error', 'warning', 'never')");
+  }
+  var maxExamples = intOption(
+    pickOption(options, ["maxExamples", "max_examples"]),
+    "--max-examples", 5);
+  [["--tolerance", tolerance], ["--fee-fixed", feeFixed],
+   ["--fx-tolerance", fxTolerance],
+   ["--large-transfer", largeTransfer]].forEach(function (pair) {
+    if (decCmp(pair[1], DEC_ZERO) < 0)
+      throw FatalError(pair[0] + " must be at least 0");
+  });
+  if (decCmp(feeRate, DEC_ZERO) < 0 ||
+      decCmp(feeRate, Dec(false, 1n, 0)) > 0)
+    throw FatalError("--fee-rate must be between 0 and 1");
+  if (staleDays < 0n)
+    throw FatalError("--stale-days must be at least 0");
+  if (maxExamples < 0n)
+    throw FatalError("--max-examples must be at least 0");
+  var asOfRaw = pickOption(options, ["asOf", "as_of"]);
+  var asOf;
+  if (isDefaultOption(asOfRaw)) {
+    var now = new Date();
+    asOf = makeDateTime(now.getUTCFullYear(), now.getUTCMonth() + 1,
+                        now.getUTCDate(), now.getUTCHours(),
+                        now.getUTCMinutes(), now.getUTCSeconds());
+  } else {
+    asOf = parseTimestamp(String(asOfRaw));
+    if (asOf === null) {
+      throw FatalError("--as-of " + pyRepr(String(asOfRaw)) +
+                       " is not a readable date");
+    }
+  }
+  var opts = {
+    tolerance: tolerance, fee_rate: feeRate, fee_fixed: feeFixed,
+    fx_tolerance: fxTolerance, large_transfer: largeTransfer,
+    stale_days: staleDays > 1000000000n
+      ? 1000000000 : Number(staleDays),
+    max_examples: maxExamples > 1000000n
+      ? 1000000 : Number(maxExamples),
+    verbose: !!options.verbose
+  };
+  var parsed = parseActivityText(
+    inputText === undefined || inputText === null
+      ? "" : String(inputText));
+  var findings = parsed.findings.concat(
+    audit(parsed.rows, asOf, opts));
+  var summary = summarize(parsed.rows, findings);
+  return {
+    format: options.json ? "json" : format,
+    findings: findings, summary: summary, opts: opts, asOf: asOf
+  };
+}
+// window.runTool(inputText, options): inputText is the PayPal
+// activity download CSV. Options mirror the CLI flags: format
+// ("text", "json" or "csv"), json, check, strict, failOn,
+// tolerance, feeRate, feeFixed, fxTolerance, largeTransfer,
+// staleDays, asOf, verbose and maxExamples. Snake case
+// spellings are accepted too. check, strict and failOn only
+// set the CLI exit code, so none of them change the printed
+// report. Empty option values mean the CLI default. Fatal
+// errors return a string starting with "ERROR: " plus the
+// CLI message text.
+window.runTool = function (inputText, options) {
+  options = options || {};
+  try {
+    var run = buildRun(inputText, options);
+    if (run.format === "json")
+      return renderJson(run.summary, run.findings, run.asOf);
+    if (run.format === "csv") return renderCsv(run.findings);
+    return renderText(run.summary, run.findings, run.opts, run.asOf);
+  } catch (e) {
+    return "ERROR: " + e.message + "\n";
+  }
+};
+</script>
+<script>
+var SAMPLE = "Date,Time,Time Zone,Name,Type,Status,Currency,Gross,Fee,Net,From Email Address,Transaction ID,Reference Txn ID,Invoice Number,Balance,Balance Impact\n11/10/2026,09:00:00,PST,Heidi Irving,Express Checkout Payment,Completed,USD,90.00,-3.63,86.37,heidi@example.com,TXN3001,,INV-101,86.37,Credit\n11/12/2026,09:30:00,PST,Ivan Jones,Payment Received,Pending,USD,45.00,-2.06,42.94,ivan@example.com,TXN3002,,INV-102,86.37,Memo\n12/01/2026,10:00:00,PST,Alice Baker,Express Checkout Payment,Completed,USD,100.00,-3.98,96.02,alice@example.com,TXN3003,,INV-103,182.39,Credit\n12/01/2026,10:00:00,PST,Alice Baker,Express Checkout Payment,Completed,USD,100.00,-3.98,96.02,alice@example.com,TXN3004,,INV-103,278.41,Credit\n12/02/2026,10:05:00,PST,Bob Chen,Express Checkout Payment,Completed,USD,50.00,-2.24,47.76,bob@example.com,TXN3005,,INV-104,326.17,Credit\n12/02/2026,11:05:00,PST,Bob Chen,Website Payment,Completed,USD,30.00,-1.54,28.46,bob@example.com,TXN3005,,INV-105,354.63,Credit\n12/03/2026,11:40:00,PST,Carol Diaz,Website Payment,Completed,USD,40.00,-8.00,32.00,carol@example.com,TXN3007,,INV-106,386.63,Credit\n12/04/2026,12:10:00,PST,Dan Evans,Express Checkout Payment,Completed,USD,60.00,-2.58,57.42,dan@example.com,TXN3008,,,444.05,Credit\n12/05/2026,12:30:00,PST,Eve Foster,Express Checkout Payment,Completed,USD,20.00,-1.19,18.81,eve@example.com,TXN3009,,INV-107,462.86,Credit\n12/06/2026,08:05:00,PST,Eve Foster,Refund,Completed,USD,-35.00,1.19,-33.81,eve@example.com,TXN3010,TXN3009,,429.05,Debit\n12/07/2026,08:15:00,PST,Frank Green,Refund,Completed,USD,-15.00,0.60,-14.40,frank@example.com,TXN3011,TXNOLD99,,414.65,Debit\n12/08/2026,08:25:00,PST,Grace Hill,Refund,Completed,USD,-10.00,0.40,-9.60,grace@example.com,TXN3012,,,405.05,Debit\n12/09/2026,15:01:00,PST,Heidi Irving,Chargeback,Completed,USD,-25.00,0.00,-25.00,heidi@example.com,TXN3013,TXN3003,,380.05,Debit\n12/10/2026,15:20:00,PST,Heidi Irving,Chargeback,Completed,USD,-30.00,0.00,-30.00,heidi@example.com,TXN3014,TXN3005,,350.05,Debit\n12/11/2026,16:00:00,PST,Judy King,Express Checkout Payment,Completed,USD,25.00,-1.36,20.00,judy@example.com,TXN3015,,INV-108,370.05,Credit\n12/12/2026,16:10:00,PST,Karl Lopez,Express Checkout Payment,Completed,USD,35.00,-1.71,33.29,karl@example.com,,,INV-109,403.34,Credit\n12/13/2026,16:20:00,PST,Lena Moss,Website Payment,Completed,USD,0.49,-0.49,0.00,lena@example.com,TXN3017,,INV-110,403.34,Memo\n12/14/2026,16:30:00,PST,Mallory Nash,Express Checkout Payment,Denied,USD,55.00,-2.41,52.59,mallory@example.com,TXN3018,,INV-111,403.34,Memo\n12/15/2026,09:00:00,PST,,Currency Conversion,Completed,EUR,-100.00,0.00,-100.00,,TXN3019,FX-A,,403.34,Debit\n12/15/2026,09:00:05,PST,,Currency Conversion,Completed,USD,110.00,0.00,110.00,,TXN3020,FX-A,,513.34,Credit\n12/15/2026,10:00:00,PST,,Currency Conversion,Completed,EUR,-100.00,0.00,-100.00,,TXN3021,FX-B,,513.34,Debit\n12/15/2026,10:00:05,PST,,Currency Conversion,Completed,USD,110.00,0.00,110.00,,TXN3022,FX-B,,623.34,Credit\n12/15/2026,11:00:00,PST,,Currency Conversion,Completed,EUR,-100.00,0.00,-100.00,,TXN3023,FX-C,,623.34,Debit\n12/15/2026,11:00:05,PST,,Currency Conversion,Completed,USD,130.00,0.00,130.00,,TXN3024,FX-C,,753.34,Credit\n12/17/2026,13:00:00,PST,Nina Ortiz,Express Checkout Payment,Completed,USD,15.00,-1.01,13.99,nina@example.com,TXN3025,,INV-112,767.33,Credit\n,13:10:00,PST,Oscar Price,Express Checkout Payment,Completed,USD,12.00,-0.91,11.09,oscar@example.com,TXN3026,,INV-113,778.42,Credit\n12/18/2026,13:20:00,PST,Petra Quinn,Express Checkout Payment,Completed,USD,not-a-number,-1.00,,petra@example.com,TXN3027,,INV-114,778.42,Memo\n12/25/2026,07:30:00,PST,,General Withdrawal,Completed,USD,-4000.00,0.00,-4000.00,,TXN3028,,,-3221.58,Debit\n12/19/2026,09:00:00,PST,Shifted Row,Express Checkout Payment,Completed,USD,99.00,extra-cell\n";
+var inputEl = document.getElementById("input");
+var outEl = document.getElementById("out");
+var formatEl = document.getElementById("opt-format");
+var asOfEl = document.getElementById("opt-as-of");
+var toleranceEl = document.getElementById("opt-tolerance");
+var feeRateEl = document.getElementById("opt-fee-rate");
+var feeFixedEl = document.getElementById("opt-fee-fixed");
+var fxToleranceEl = document.getElementById("opt-fx-tolerance");
+var largeTransferEl = document.getElementById("opt-large-transfer");
+var staleDaysEl = document.getElementById("opt-stale-days");
+var failOnEl = document.getElementById("opt-fail-on");
+var maxEl = document.getElementById("opt-max");
+var jsonEl = document.getElementById("opt-json");
+var checkEl = document.getElementById("opt-check");
+var strictEl = document.getElementById("opt-strict");
+var verboseEl = document.getElementById("opt-verbose");
+var lastReport = "";
+document.getElementById("file").addEventListener("change", function (event) {
+  var file = event.target.files && event.target.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    inputEl.value = String(reader.result || "");
+    runNow();
+  };
+  reader.readAsText(file);
+});
+function currentOptions() {
+  return {
+    format: formatEl.value,
+    asOf: asOfEl.value === "" ? undefined : asOfEl.value,
+    tolerance: toleranceEl.value,
+    feeRate: feeRateEl.value,
+    feeFixed: feeFixedEl.value,
+    fxTolerance: fxToleranceEl.value,
+    largeTransfer: largeTransferEl.value,
+    staleDays: staleDaysEl.value,
+    failOn: failOnEl.value,
+    maxExamples: maxEl.value,
+    json: jsonEl.checked,
+    check: checkEl.checked,
+    strict: strictEl.checked,
+    verbose: verboseEl.checked
+  };
+}
+function runNow() {
+  try {
+    lastReport = window.runTool(inputEl.value, currentOptions());
+    outEl.textContent = lastReport;
+  } catch (e) {
+    lastReport = "ERROR: " + e.message + "\n";
+    outEl.textContent = lastReport;
+  }
+}
+function loadSample() {
+  inputEl.value = SAMPLE;
+  formatEl.value = "text";
+  asOfEl.value = "2026-12-20";
+  toleranceEl.value = "0.01";
+  feeRateEl.value = "0.0349";
+  feeFixedEl.value = "0.49";
+  fxToleranceEl.value = "0.05";
+  largeTransferEl.value = "1000";
+  staleDaysEl.value = "21";
+  failOnEl.value = "error";
+  maxEl.value = "5";
+  jsonEl.checked = false;
+  checkEl.checked = false;
+  strictEl.checked = false;
+  verboseEl.checked = false;
+}
+function downloadText(text, name) {
+  var blob = new Blob([text], { type: "text/plain" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+document.getElementById("sample").addEventListener("click", function () {
+  loadSample();
+  runNow();
+});
+document.getElementById("run").addEventListener("click", runNow);
+document.getElementById("download").addEventListener("click", function () {
+  var text = lastReport || outEl.textContent;
+  var isJson = jsonEl.checked || formatEl.value === "json";
+  downloadText(text, isJson
+    ? "paypal-transaction-report.json"
+    : (formatEl.value === "csv" ? "paypal-transaction-report.csv"
+                                : "paypal-transaction-report.txt"));
+});
+loadSample();
+runNow();
+</script>
+</body>
+</html>

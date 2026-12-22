@@ -1,0 +1,10 @@
+Date,Time,Time Zone,Name,Type,Status,Currency,Gross,Fee,Net,From Email Address,Transaction ID,Reference Txn ID,Invoice Number,Balance,Balance Impact
+12/01/2026,09:15:00,PST,Alice Baker,Express Checkout Payment,Completed,USD,2000.00,-70.29,1929.71,alice@example.com,TXN2001,,INV-1,1929.71,Credit
+12/02/2026,10:02:00,PST,Bob Chen,Express Checkout Payment,Completed,USD,50.00,-2.24,47.76,bob@example.com,TXN2002,,INV-2,1977.47,Credit
+12/03/2026,11:40:00,PST,Carol Diaz,Website Payment,Completed,USD,40.00,-8.00,32.00,carol@example.com,TXN2003,,INV-3,2009.47,Credit
+12/04/2026,12:10:00,PST,Dan Evans,Express Checkout Payment,Completed,USD,60.00,-2.58,57.42,dan@example.com,TXN2004,,,2066.89,Credit
+12/05/2026,08:05:00,PST,Eve Foster,Refund,Completed,USD,-15.00,0.60,-14.40,eve@example.com,TXN2005,TXNOLD99,,2052.49,Debit
+12/06/2026,09:44:00,PST,Frank Green,Express Checkout Payment,On Hold,USD,80.00,-3.28,76.72,frank@example.com,TXN2006,,INV-5,2052.49,Memo
+12/08/2026,15:01:00,PST,Grace Hill,Chargeback,Completed,USD,-25.00,0.00,-25.00,grace@example.com,TXN2007,TXN2001,,2027.49,Debit
+12/09/2026,15:20:00,PST,Grace Hill,Chargeback,Completed,USD,-30.00,0.00,-30.00,grace@example.com,TXN2008,TXN2002,,1997.49,Debit
+12/10/2026,07:30:00,PST,,General Withdrawal,Completed,USD,-1000.00,0.00,-1000.00,,TXN2009,,,997.49,Debit

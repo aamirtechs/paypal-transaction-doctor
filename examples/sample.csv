@@ -1,0 +1,30 @@
+Date,Time,Time Zone,Name,Type,Status,Currency,Gross,Fee,Net,From Email Address,Transaction ID,Reference Txn ID,Invoice Number,Balance,Balance Impact
+11/10/2026,09:00:00,PST,Heidi Irving,Express Checkout Payment,Completed,USD,90.00,-3.63,86.37,heidi@example.com,TXN3001,,INV-101,86.37,Credit
+11/12/2026,09:30:00,PST,Ivan Jones,Payment Received,Pending,USD,45.00,-2.06,42.94,ivan@example.com,TXN3002,,INV-102,86.37,Memo
+12/01/2026,10:00:00,PST,Alice Baker,Express Checkout Payment,Completed,USD,100.00,-3.98,96.02,alice@example.com,TXN3003,,INV-103,182.39,Credit
+12/01/2026,10:00:00,PST,Alice Baker,Express Checkout Payment,Completed,USD,100.00,-3.98,96.02,alice@example.com,TXN3004,,INV-103,278.41,Credit
+12/02/2026,10:05:00,PST,Bob Chen,Express Checkout Payment,Completed,USD,50.00,-2.24,47.76,bob@example.com,TXN3005,,INV-104,326.17,Credit
+12/02/2026,11:05:00,PST,Bob Chen,Website Payment,Completed,USD,30.00,-1.54,28.46,bob@example.com,TXN3005,,INV-105,354.63,Credit
+12/03/2026,11:40:00,PST,Carol Diaz,Website Payment,Completed,USD,40.00,-8.00,32.00,carol@example.com,TXN3007,,INV-106,386.63,Credit
+12/04/2026,12:10:00,PST,Dan Evans,Express Checkout Payment,Completed,USD,60.00,-2.58,57.42,dan@example.com,TXN3008,,,444.05,Credit
+12/05/2026,12:30:00,PST,Eve Foster,Express Checkout Payment,Completed,USD,20.00,-1.19,18.81,eve@example.com,TXN3009,,INV-107,462.86,Credit
+12/06/2026,08:05:00,PST,Eve Foster,Refund,Completed,USD,-35.00,1.19,-33.81,eve@example.com,TXN3010,TXN3009,,429.05,Debit
+12/07/2026,08:15:00,PST,Frank Green,Refund,Completed,USD,-15.00,0.60,-14.40,frank@example.com,TXN3011,TXNOLD99,,414.65,Debit
+12/08/2026,08:25:00,PST,Grace Hill,Refund,Completed,USD,-10.00,0.40,-9.60,grace@example.com,TXN3012,,,405.05,Debit
+12/09/2026,15:01:00,PST,Heidi Irving,Chargeback,Completed,USD,-25.00,0.00,-25.00,heidi@example.com,TXN3013,TXN3003,,380.05,Debit
+12/10/2026,15:20:00,PST,Heidi Irving,Chargeback,Completed,USD,-30.00,0.00,-30.00,heidi@example.com,TXN3014,TXN3005,,350.05,Debit
+12/11/2026,16:00:00,PST,Judy King,Express Checkout Payment,Completed,USD,25.00,-1.36,20.00,judy@example.com,TXN3015,,INV-108,370.05,Credit
+12/12/2026,16:10:00,PST,Karl Lopez,Express Checkout Payment,Completed,USD,35.00,-1.71,33.29,karl@example.com,,,INV-109,403.34,Credit
+12/13/2026,16:20:00,PST,Lena Moss,Website Payment,Completed,USD,0.49,-0.49,0.00,lena@example.com,TXN3017,,INV-110,403.34,Memo
+12/14/2026,16:30:00,PST,Mallory Nash,Express Checkout Payment,Denied,USD,55.00,-2.41,52.59,mallory@example.com,TXN3018,,INV-111,403.34,Memo
+12/15/2026,09:00:00,PST,,Currency Conversion,Completed,EUR,-100.00,0.00,-100.00,,TXN3019,FX-A,,403.34,Debit
+12/15/2026,09:00:05,PST,,Currency Conversion,Completed,USD,110.00,0.00,110.00,,TXN3020,FX-A,,513.34,Credit
+12/15/2026,10:00:00,PST,,Currency Conversion,Completed,EUR,-100.00,0.00,-100.00,,TXN3021,FX-B,,513.34,Debit
+12/15/2026,10:00:05,PST,,Currency Conversion,Completed,USD,110.00,0.00,110.00,,TXN3022,FX-B,,623.34,Credit
+12/15/2026,11:00:00,PST,,Currency Conversion,Completed,EUR,-100.00,0.00,-100.00,,TXN3023,FX-C,,623.34,Debit
+12/15/2026,11:00:05,PST,,Currency Conversion,Completed,USD,130.00,0.00,130.00,,TXN3024,FX-C,,753.34,Credit
+12/17/2026,13:00:00,PST,Nina Ortiz,Express Checkout Payment,Completed,USD,15.00,-1.01,13.99,nina@example.com,TXN3025,,INV-112,767.33,Credit
+,13:10:00,PST,Oscar Price,Express Checkout Payment,Completed,USD,12.00,-0.91,11.09,oscar@example.com,TXN3026,,INV-113,778.42,Credit
+12/18/2026,13:20:00,PST,Petra Quinn,Express Checkout Payment,Completed,USD,not-a-number,-1.00,,petra@example.com,TXN3027,,INV-114,778.42,Memo
+12/25/2026,07:30:00,PST,,General Withdrawal,Completed,USD,-4000.00,0.00,-4000.00,,TXN3028,,,-3221.58,Debit
+12/19/2026,09:00:00,PST,Shifted Row,Express Checkout Payment,Completed,USD,99.00,extra-cell
