@@ -1152,5 +1152,61 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(summary["net_total"], "115.67")
 
 
+class DiffTests(unittest.TestCase):
+    def _write_csv(self, text):
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".csv", delete=False, encoding="utf-8")
+        handle.write(text)
+        handle.close()
+        self.addCleanup(lambda: os.path.exists(handle.name)
+                        and os.unlink(handle.name))
+        return handle.name
+
+    def _run(self, path, *args):
+        out = io.StringIO()
+        err = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = doctor.main([path] + list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_added_removed_changed_and_unchanged(self):
+        old_path = self._write_csv(make_text([
+            sale(txn="SAME", gross="100.00"),
+            sale(txn="CHG", gross="100.00", Status="Pending"),
+            sale(txn="OLD", gross="50.00"),
+        ]))
+        new_path = self._write_csv(make_text([
+            sale(txn="SAME", gross="100.00"),
+            sale(txn="CHG", gross="100.00", Status="Completed",
+                 Fee="-10.00", Net="90.00"),
+            sale(txn="NEW", gross="75.00"),
+        ]))
+        code, out, err = self._run(
+            new_path, "--diff", old_path, "--as-of", "2026-12-20",
+            "--format", "json")
+        self.assertEqual(code, 0, err)
+        diff = json.loads(out)["diff"]
+        self.assertEqual(diff["unchanged"], 1)
+        self.assertEqual(
+            [r["transaction_id"] for r in diff["added"]], ["NEW"])
+        self.assertEqual(
+            [r["transaction_id"] for r in diff["removed"]], ["OLD"])
+        self.assertEqual(len(diff["changed"]), 1)
+        self.assertEqual(
+            diff["changed"][0]["changes"]["status"],
+            {"old": "Pending", "new": "Completed"})
+        self.assertEqual(
+            diff["changed"][0]["changes"]["net"],
+            {"old": "96.02", "new": "90.00"})
+
+        _c, text_out, _ = self._run(
+            new_path, "--diff", old_path, "--as-of", "2026-12-20")
+        self.assertIn("+1 added, -1 removed, ~1 changed, 1 unchanged", text_out)
+
+        _c0, no_diff_out, _ = self._run(
+            new_path, "--as-of", "2026-12-20", "--format", "json")
+        self.assertNotIn("diff", json.loads(no_diff_out))
+
+
 if __name__ == "__main__":
     unittest.main()
