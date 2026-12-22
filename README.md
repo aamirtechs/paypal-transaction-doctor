@@ -295,6 +295,10 @@ Warnings:
   but check the sale was not refunded twice.
 * `refund-missing-reference`: a refund with no
   reference transaction id at all.
+* `sale-nets-negative`: an original sale whose own row
+  and referencing refunds net below zero together
+  (for example, a gross whose fee plus a partial
+  refund exceed what came in).
 * `fee-rate-outlier`: the fee on a completed sale is
   well over the expected `--fee-rate` percentage plus
   `--fee-fixed` (by more than the larger of 1.00 and
