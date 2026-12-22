@@ -142,6 +142,7 @@ cat activity.csv | python3 paypal_transaction_doctor.py -
 | `--large-transfer AMOUNT` | `1000` | Withdrawal size at or above which an exactly round amount is flagged as an owner draw smell |
 | `--stale-days N` | `21` | Age in days after which a pending or held row is called stale in its finding |
 | `--as-of YYYY-MM-DD` | now | Judge future dates and pending age as of this date |
+| `--statement SUMMARY.csv` | off | Audit a PayPal monthly statement summary CSV against the activity rows |
 | `--verbose` | off | Show every finding, not just examples |
 | `--max-examples N` | `5` | Example findings per check code in text mode |
 | `--out FILE` | stdout | Write the report to a file |
@@ -286,6 +287,11 @@ Errors:
 * `malformed-row`: more or fewer cells than the header,
   the sign of a shifted column. The row is skipped and
   reported.
+* `statement-balance-mismatch`, `statement-fee-mismatch`:
+  with `--statement`, the monthly statement summary
+  ending balance movement or stated fees disagree with
+  the activity rows for that currency beyond
+  `--tolerance`.
 
 Warnings:
 
@@ -333,6 +339,9 @@ Warnings:
   Impact says Credit on a negative net, Debit on a
   positive net, or Memo on a completed row whose net
   should have moved the balance.
+* `statement-missing-currency`: with `--statement`, a
+  currency present in the activity file has no row in
+  the statement summary.
 * `missing-fee`, `missing-status`, `missing-type`,
   `missing-currency`, `invalid-currency`,
   `missing-counterparty`, `unknown-status`,

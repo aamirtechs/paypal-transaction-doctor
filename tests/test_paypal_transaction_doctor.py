@@ -1152,5 +1152,194 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(summary["net_total"], "115.67")
 
 
+class StatementTests(unittest.TestCase):
+    def sample(self, name):
+        return os.path.join(EXAMPLES, name)
+
+    def write_statement(self, tmp, content):
+        path = os.path.join(tmp, "statement.csv")
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(content)
+        return path
+
+    def test_matching_statement_quiet(self):
+        stmt_text = (
+            "Currency,Beginning Balance,Payments Received,"
+            "Payments Sent,Withdrawals,Fees,Ending Balance\n"
+            "USD,100.00,245.00,0.00,-100.00,-9.33,215.67\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            stmt_path = self.write_statement(tmp, stmt_text)
+            code, out, _ = run_cli([
+                self.sample("clean.csv"),
+                "--as-of", "2026-12-20",
+                "--statement", stmt_path,
+                "--json",
+            ])
+        self.assertEqual(code, 0)
+        report = json.loads(out)
+        self.assertEqual(report["findings"], [])
+        self.assertEqual(len(report["summary"]["statement"]), 1)
+        entry = report["summary"]["statement"][0]
+        self.assertEqual(entry["currency"], "USD")
+        self.assertEqual(entry["activity_net"], "115.67")
+        self.assertEqual(entry["balance_difference"], "0.00")
+        self.assertEqual(entry["activity_fees"], "9.33")
+        self.assertEqual(entry["fee_difference"], "0.00")
+        self.assertTrue(entry["matched"])
+
+    def test_matching_positive_fee_convention(self):
+        stmt_text = (
+            "Currency,Beginning Balance,Fees,Ending Balance\n"
+            "USD,0.00,9.33,115.67\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            stmt_path = self.write_statement(tmp, stmt_text)
+            code, out, _ = run_cli([
+                self.sample("clean.csv"),
+                "--as-of", "2026-12-20",
+                "--statement", stmt_path,
+            ])
+        self.assertEqual(code, 0)
+        self.assertIn("Statement reconciliation:", out)
+        self.assertIn("OK", out)
+
+    def test_ending_balance_mismatch_flags_per_currency(self):
+        stmt_text = (
+            "Currency,Beginning Balance,Payments Received,"
+            "Payments Sent,Withdrawals,Fees,Ending Balance\n"
+            "USD,100.00,245.00,0.00,-100.00,-9.33,250.00\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            stmt_path = self.write_statement(tmp, stmt_text)
+            code, out, _ = run_cli([
+                self.sample("clean.csv"),
+                "--as-of", "2026-12-20",
+                "--statement", stmt_path,
+                "--json",
+            ])
+        self.assertEqual(code, 1)
+        report = json.loads(out)
+        found = [f for f in report["findings"]
+                 if f["code"] == "statement-balance-mismatch"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["subject"], "USD")
+        self.assertEqual(found[0]["severity"], "error")
+        self.assertIn("34.33", found[0]["message"])
+        self.assertFalse(report["summary"]["statement"][0]["matched"])
+
+    def test_fee_mismatch_flagged(self):
+        stmt_text = (
+            "Currency,Beginning Balance,Fees,Ending Balance\n"
+            "USD,100.00,-12.00,215.67\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            stmt_path = self.write_statement(tmp, stmt_text)
+            code, out, _ = run_cli([
+                self.sample("clean.csv"),
+                "--as-of", "2026-12-20",
+                "--statement", stmt_path,
+                "--json",
+            ])
+        self.assertEqual(code, 1)
+        report = json.loads(out)
+        found = [f for f in report["findings"]
+                 if f["code"] == "statement-fee-mismatch"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["subject"], "USD")
+        self.assertIn("2.67", found[0]["message"])
+
+    def test_statement_currency_with_no_activity_rows(self):
+        # Dormant EUR balance (0 movement) stays quiet; EUR balance
+        # that moved without activity rows flags the mismatch.
+        stmt_quiet = (
+            "Currency,Beginning Balance,Fees,Ending Balance\n"
+            "USD,0.00,-9.33,115.67\n"
+            "EUR,50.00,0.00,50.00\n"
+        )
+        stmt_moved = (
+            "Currency,Beginning Balance,Fees,Ending Balance\n"
+            "USD,0.00,-9.33,115.67\n"
+            "EUR,50.00,0.00,75.00\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            p_quiet = self.write_statement(tmp, stmt_quiet)
+            code_q, out_q, _ = run_cli([
+                self.sample("clean.csv"),
+                "--as-of", "2026-12-20",
+                "--statement", p_quiet,
+                "--json",
+            ])
+            p_moved = self.write_statement(tmp, stmt_moved)
+            code_m, out_m, _ = run_cli([
+                self.sample("clean.csv"),
+                "--as-of", "2026-12-20",
+                "--statement", p_moved,
+                "--json",
+            ])
+        self.assertEqual(code_q, 0)
+        rep_q = json.loads(out_q)
+        eur_q = [e for e in rep_q["summary"]["statement"]
+                 if e["currency"] == "EUR"][0]
+        self.assertEqual(eur_q["activity_rows"], 0)
+        self.assertEqual(eur_q["activity_net"], "0.00")
+        self.assertTrue(eur_q["matched"])
+
+        self.assertEqual(code_m, 1)
+        rep_m = json.loads(out_m)
+        found = [f for f in rep_m["findings"]
+                 if f["code"] == "statement-balance-mismatch"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["subject"], "EUR")
+        self.assertIn("25.00", found[0]["message"])
+
+    def test_activity_currency_missing_from_statement_warns(self):
+        stmt_text = (
+            "Currency,Beginning Balance,Fees,Ending Balance\n"
+            "USD,0.00,-35.90,-3126.05\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            stmt_path = self.write_statement(tmp, stmt_text)
+            _, out, _ = run_cli([
+                self.sample("sample.csv"),
+                "--as-of", "2026-12-20",
+                "--statement", stmt_path,
+                "--json",
+            ])
+        report = json.loads(out)
+        found = [f for f in report["findings"]
+                 if f["code"] == "statement-missing-currency"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["subject"], "EUR")
+        self.assertEqual(found[0]["severity"], "warning")
+
+    def test_missing_or_invalid_statement_exit_two(self):
+        code, _, err = run_cli([
+            self.sample("clean.csv"),
+            "--statement", "/nonexistent/statement.csv",
+        ])
+        self.assertEqual(code, 2)
+        self.assertIn("error:", err)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = self.write_statement(tmp, "Foo,Bar\n1,2\n")
+            code_bad, _, err_bad = run_cli([
+                self.sample("clean.csv"),
+                "--statement", bad,
+            ])
+        self.assertEqual(code_bad, 2)
+        self.assertIn("error:", err_bad)
+
+    def test_without_statement_no_statement_key(self):
+        code, out, _ = run_cli([
+            self.sample("clean.csv"),
+            "--as-of", "2026-12-20",
+            "--json",
+        ])
+        self.assertEqual(code, 0)
+        report = json.loads(out)
+        self.assertNotIn("statement", report["summary"])
+
+
 if __name__ == "__main__":
     unittest.main()
