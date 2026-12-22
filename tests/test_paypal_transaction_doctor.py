@@ -492,6 +492,60 @@ class RefundTests(unittest.TestCase):
         _, findings, _ = audit_rows([sale(), refund()])
         self.assertNotIn("refund-no-original", codes(findings))
 
+    def test_sale_nets_negative_partial_refund_warns_once(self):
+        rows = [
+            sale("TXN1", gross="20.00"),
+            refund("TXNR1", gross="-19.00", reference="TXN1",
+                   Fee="0.00", Net="-19.00"),
+        ]
+        _, findings, _ = audit_rows(rows)
+        found = [f for f in findings if f.code == "sale-nets-negative"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].severity, "warning")
+        self.assertEqual(found[0].subject, "TXN1")
+        self.assertIn("20.00", found[0].message)
+        self.assertIn("-0.19", found[0].message)
+
+    def test_sale_nets_negative_multiple_partials(self):
+        rows = [
+            sale("TXN1", gross="100.00"),
+            refund("TXNR1", gross="-50.00", reference="TXN1",
+                   Fee="0.00", Net="-50.00"),
+            refund("TXNR2", gross="-48.00", reference="TXN1",
+                   date="12/09/2026", Fee="0.00", Net="-48.00"),
+        ]
+        _, findings, _ = audit_rows(rows)
+        found = [f for f in findings if f.code == "sale-nets-negative"]
+        self.assertEqual(len(found), 1)
+        self.assertIn("100.00", found[0].message)
+        self.assertIn("-1.98", found[0].message)
+
+    def test_sale_nets_zero_boundary_quiet(self):
+        rows = [
+            sale("TXN1", gross="20.00"),
+            refund("TXNR1", gross="-18.81", reference="TXN1",
+                   Fee="0.00", Net="-18.81"),
+        ]
+        _, findings, _ = audit_rows(rows)
+        self.assertNotIn("sale-nets-negative", codes(findings))
+
+    def test_sale_nets_one_cent_negative_boundary_warns(self):
+        rows = [
+            sale("TXN1", gross="20.00"),
+            refund("TXNR1", gross="-18.82", reference="TXN1",
+                   Fee="0.00", Net="-18.82"),
+        ]
+        _, findings, _ = audit_rows(rows)
+        found = [f for f in findings if f.code == "sale-nets-negative"]
+        self.assertEqual(len(found), 1)
+        self.assertIn("-0.01", found[0].message)
+
+    def test_sale_nets_negative_skips_over_refund_error(self):
+        _, findings, _ = audit_rows(
+            [sale(), refund(gross="-120.00")])
+        self.assertIn("refund-exceeds-original", codes(findings))
+        self.assertNotIn("sale-nets-negative", codes(findings))
+
 
 class FeeTests(unittest.TestCase):
     def test_expected_fee_quiet(self):

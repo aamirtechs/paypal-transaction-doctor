@@ -1025,6 +1025,33 @@ def audit(rows, as_of, opts):
                 % (money_text(refunded),
                    money_text(original["gross"])),
                 line=first["line"])
+        elif is_sale(original):
+            orig_cost = fee_cost(original)
+            if orig_cost is not None \
+                    and orig_cost > original["gross"] + tolerance:
+                continue
+            orig_net = (original["net"]
+                        if original["net"] is not None
+                        else expected_net(original))
+            refund_nets = [
+                (item["net"] if item["net"] is not None
+                 else expected_net(item))
+                for item in refund_groups[reference_id]
+            ]
+            if orig_net is not None and refund_nets \
+                    and all(net is not None for net in refund_nets):
+                combined_net = orig_net + sum(refund_nets, ZERO)
+                if combined_net < ZERO:
+                    add(reference_id, "sale-nets-negative",
+                        "warning",
+                        "sale %s grossed %s but nets %s across "
+                        "its own row and %d refund(s) "
+                        "referencing it"
+                        % (reference_id,
+                           money_text(original["gross"]),
+                           money_text(combined_net),
+                           len(refund_groups[reference_id])),
+                        line=original["line"])
 
     # Fee rate outliers against the expected percentage
     # plus fixed fee. Only the high side is flagged: a
