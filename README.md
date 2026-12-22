@@ -162,7 +162,7 @@ paypal-transaction-doctor 1.0.0
 Rows: 28  Transactions: 26  Counterparties: 16  Currencies: 2
 Audit date: 2026-12-20 00:00  Tolerance: 0.01  Expected fee: 3.49% plus 0.49
 Health score: 50/100
-Errors: 12  Warnings: 10
+Errors: 12  Warnings: 11
 Gross in: 677.49  Fees: 35.90  Refunds: 60.00  Net: -3426.05
 Fee share: 5.3% of gross in  Refund rate: 8.9% of gross in
 Dates: 2026-11-10 to 2026-12-25
