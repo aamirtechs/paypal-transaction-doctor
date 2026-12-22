@@ -1525,7 +1525,103 @@ def render_text(summary, findings, opts, as_of):
     return "\n".join(lines) + "\n"
 
 
-def render_json(summary, findings, as_of):
+def _row_snapshot(row):
+    return {
+        "line": row["line"],
+        "transaction_id": row["transaction_id"],
+        "date": row["when"].strftime("%Y-%m-%d")
+        if row["when"] is not None else None,
+        "counterparty": counterparty(row) or None,
+        "status": row["status"] or None,
+        "currency": row["currency"] or None,
+        "net": money_text(row["net"])
+        if row["net"] is not None else None,
+    }
+
+
+def diff_activity(old_rows, new_rows):
+    """Compare two activity downloads by transaction_id."""
+    old_by_id = defaultdict(list)
+    new_by_id = defaultdict(list)
+    for row in old_rows:
+        if row["transaction_id"]:
+            old_by_id[row["transaction_id"]].append(row)
+    for row in new_rows:
+        if row["transaction_id"]:
+            new_by_id[row["transaction_id"]].append(row)
+
+    added = []
+    removed = []
+    changed = []
+    unchanged = 0
+    for txn_id in sorted(set(old_by_id) | set(new_by_id)):
+        olds = old_by_id.get(txn_id, [])
+        news = new_by_id.get(txn_id, [])
+        common = min(len(olds), len(news))
+        for i in range(common):
+            old_r = olds[i]
+            new_r = news[i]
+            changes = {}
+            if old_r["status"] != new_r["status"]:
+                changes["status"] = {
+                    "old": old_r["status"] or None,
+                    "new": new_r["status"] or None,
+                }
+            if old_r["net"] != new_r["net"]:
+                changes["net"] = {
+                    "old": money_text(old_r["net"])
+                    if old_r["net"] is not None else None,
+                    "new": money_text(new_r["net"])
+                    if new_r["net"] is not None else None,
+                }
+            if changes:
+                changed.append({
+                    "transaction_id": txn_id,
+                    "changes": changes,
+                })
+            else:
+                unchanged += 1
+        for row in olds[common:]:
+            removed.append(_row_snapshot(row))
+        for row in news[common:]:
+            added.append(_row_snapshot(row))
+    return {
+        "added": added,
+        "removed": removed,
+        "changed": changed,
+        "unchanged": unchanged,
+    }
+
+
+def render_diff_text(diff, old_path):
+    lines = [
+        "",
+        "Diff vs %s: +%d added, -%d removed, ~%d changed, "
+        "%d unchanged"
+        % (old_path, len(diff["added"]), len(diff["removed"]),
+           len(diff["changed"]), diff["unchanged"]),
+    ]
+    for item in diff["added"]:
+        lines.append("  + %s (%s %s)"
+                     % (item["transaction_id"],
+                        item["status"] or "-",
+                        item["net"] or "-"))
+    for item in diff["removed"]:
+        lines.append("  - %s (%s %s)"
+                     % (item["transaction_id"],
+                        item["status"] or "-",
+                        item["net"] or "-"))
+    for item in diff["changed"]:
+        parts = [
+            "%s: %s -> %s" % (k, v["old"], v["new"])
+            for k, v in item["changes"].items()
+        ]
+        lines.append("  ~ %s (%s)"
+                     % (item["transaction_id"], ", ".join(parts)))
+    return "\n".join(lines) + "\n"
+
+
+def render_json(summary, findings, as_of, diff=None):
     """Render the JSON report. Money stays exact strings."""
     report = {
         "tool": "paypal-transaction-doctor",
@@ -1534,6 +1630,8 @@ def render_json(summary, findings, as_of):
         "summary": summary,
         "findings": [item.as_dict() for item in findings],
     }
+    if diff is not None:
+        report["diff"] = diff
     return json.dumps(report, indent=2) + "\n"
 
 
@@ -1645,6 +1743,9 @@ def build_parser():
         "(default: 5)")
     parser.add_argument("--out", default=None,
                         help="write the report to a file")
+    parser.add_argument(
+        "--diff", dest="diff_file", default=None,
+        help="older PayPal activity CSV to compare against")
     parser.add_argument("--version", action="version",
                         version="paypal-transaction-doctor "
                         + VERSION)
@@ -1695,15 +1796,27 @@ def main(argv=None):
     except ValueError as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2
+    diff = None
+    if args.diff_file is not None:
+        try:
+            old_rows, _old_findings = parse_activity(
+                args.diff_file, as_of)
+        except ValueError as exc:
+            print("error: %s" % exc, file=sys.stderr)
+            return 2
+        diff = diff_activity(old_rows, rows)
     findings.extend(audit(rows, as_of, opts))
     summary = summarize(rows, findings)
     report_format = "json" if args.json else args.format
     if report_format == "json":
-        report = render_json(summary, findings, as_of)
+        report = render_json(summary, findings, as_of,
+                             diff=diff)
     elif report_format == "csv":
         report = render_csv(findings)
     else:
         report = render_text(summary, findings, opts, as_of)
+        if diff is not None:
+            report += render_diff_text(diff, args.diff_file)
     if args.out is not None:
         try:
             with open(args.out, "w", encoding="utf-8") as handle:
